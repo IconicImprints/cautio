@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { navLinks } from "@/content/site";
+import { navLinks, site } from "@/content/site";
 import { Logo } from "./Logo";
 
 export function Nav() {
@@ -54,24 +54,26 @@ export function Nav() {
 
   return (
     <header
-      className={`sticky top-0 z-40 border-b transition-colors duration-200 ${
-        scrolled || open ? "border-line bg-base/95" : "border-transparent"
+      className={`sticky top-0 z-40 bg-base transition-colors duration-200 ${
+        scrolled || open ? "border-b border-line" : "border-b border-transparent"
       }`}
     >
       <nav
         aria-label="Main"
-        className="mx-auto flex h-14 max-w-[1080px] items-center justify-between px-6 md:px-10"
+        className="mx-auto grid h-[52px] max-w-[1320px] grid-cols-[1fr_auto_1fr] items-center px-6 md:px-10"
       >
-        <Link href="/" aria-label="Cautio home" className="rounded">
-          <Logo />
-        </Link>
+        <div className="justify-self-start">
+          <Link href="/" aria-label="Cautio home" className="rounded">
+            <Logo />
+          </Link>
+        </div>
 
-        <ul className="hidden items-center gap-7 md:flex">
+        <ul className="hidden items-center gap-7 justify-self-center md:flex">
           {navLinks.map((l) => (
             <li key={l.href}>
               <a
                 href={l.href}
-                className="text-sm text-muted transition-colors duration-150 hover:text-fg"
+                className="text-[15px] text-fg transition-colors duration-150 hover:text-muted"
               >
                 {l.label}
               </a>
@@ -79,16 +81,24 @@ export function Nav() {
           ))}
         </ul>
 
-        <div className="hidden items-center gap-5 md:flex">
+        <div className="hidden items-center justify-end gap-4 md:flex">
           <Link
             href="/login"
-            className="text-sm text-muted transition-colors duration-150 hover:text-fg"
+            className="text-[15px] text-fg transition-colors duration-150 hover:text-muted"
           >
             Sign in
           </Link>
+          <a
+            href={site.githubUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex h-7 items-center rounded-full border border-line-strong px-3.5 text-[13px] text-fg transition-colors duration-150 hover:border-fg/40"
+          >
+            GitHub
+          </a>
           <Link
             href="/signup"
-            className="rounded-full bg-fg px-4 py-1.5 text-sm font-medium text-base transition-colors duration-150 hover:bg-white"
+            className="flex h-[43px] items-center rounded-full bg-paper px-[22px] text-base text-ink transition-colors duration-150 hover:bg-white"
           >
             Start free
           </Link>
@@ -101,7 +111,7 @@ export function Nav() {
           aria-controls="mobile-menu"
           aria-label={open ? "Close menu" : "Open menu"}
           onClick={() => (open ? closeMenu(true) : setOpen(true))}
-          className="flex h-10 w-10 items-center justify-center rounded-md text-fg md:hidden"
+          className="flex h-10 w-10 items-center justify-center justify-self-end rounded-md text-fg md:hidden"
         >
           <svg
             width="20"
@@ -151,14 +161,23 @@ export function Nav() {
               <Link
                 href="/login"
                 onClick={() => closeMenu()}
-                className="text-[15px] text-muted"
+                className="text-[15px] text-fg"
               >
                 Sign in
               </Link>
+              <a
+                href={site.githubUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => closeMenu()}
+                className="w-fit rounded-full border border-line-strong px-4 py-2 text-sm text-fg"
+              >
+                GitHub
+              </a>
               <Link
                 href="/signup"
                 onClick={() => closeMenu()}
-                className="w-fit rounded-full bg-fg px-4 py-1.5 text-sm font-medium text-base"
+                className="flex h-[43px] w-fit items-center rounded-full bg-paper px-[22px] text-base text-ink"
               >
                 Start free
               </Link>

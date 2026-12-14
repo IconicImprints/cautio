@@ -1,6 +1,8 @@
+import { AnnouncementBar } from "@/components/AnnouncementBar";
 import { Nav } from "@/components/Nav";
 import { Hero } from "@/components/Hero";
-import { Integrate } from "@/components/Integrate";
+import { Integration } from "@/components/Integration";
+import { ProductWindow } from "@/components/ProductWindow";
 import { Features } from "@/components/Features";
 import { HowItWorks } from "@/components/HowItWorks";
 import { Limits } from "@/components/Limits";
@@ -11,10 +13,12 @@ import { Footer } from "@/components/Footer";
 export default function Home() {
   return (
     <>
+      <AnnouncementBar />
       <Nav />
       <main id="main" className="flex-1">
         <Hero />
-        <Integrate />
+        <Integration />
+        <ProductWindow />
         <Features />
         <HowItWorks />
         <Limits />

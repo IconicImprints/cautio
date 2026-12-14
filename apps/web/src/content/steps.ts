@@ -56,7 +56,7 @@ export const steps: Step[] = [
   },
   {
     number: "05",
-    title: "Your app enforces",
+    title: "Your app enforces the ban",
     description:
       "Your app calls Cautio's user-status endpoint and enforces the ban itself. Cautio does not block users on its own.",
     panelLabel: "your server",

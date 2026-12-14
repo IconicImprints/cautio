@@ -26,9 +26,9 @@ const check = (name, ok, extra = "") => {
   });
   check("reduced-motion: no active animations", anim === 0, `${anim} animating`);
   const hidden = await page.evaluate(() => {
-    // .step-panel is an interaction-reveal (hover/focus), not scroll-reveal
+    // .tl-preview is an interaction-reveal (hover/focus), not scroll-reveal
     // content; it is verified separately via focus. Check animated content only.
-    const els = [...document.querySelectorAll(".reveal, .hero-row")];
+    const els = [...document.querySelectorAll(".reveal, .media-row")];
     return els.filter((el) => {
       const s = getComputedStyle(el);
       return parseFloat(s.opacity) < 0.99;
@@ -36,13 +36,13 @@ const check = (name, ok, extra = "") => {
   });
   check("reduced-motion: all content visible", hidden === 0, `${hidden} hidden`);
   const panelsReachable = await page.evaluate(() => {
-    const li = document.querySelector("#how-it-works li[tabindex]");
+    const li = document.querySelector("#how-it-works li.tl-row");
     li?.focus();
-    const panel = li?.querySelector(".step-panel");
+    const panel = li?.querySelector(".tl-preview");
     return panel ? parseFloat(getComputedStyle(panel).opacity) : 0;
   });
   check(
-    "reduced-motion: step panel reveals on focus",
+    "reduced-motion: timeline preview reveals on focus",
     panelsReachable > 0.99,
     `opacity=${panelsReachable}`,
   );
@@ -57,7 +57,7 @@ const check = (name, ok, extra = "") => {
   const visible = await page.evaluate(() => {
     const h1 = document.querySelector("h1");
     const sections = document.querySelectorAll("section").length;
-    return h1 && h1.offsetParent !== null && sections >= 7;
+    return h1 && h1.offsetParent !== null && sections >= 8;
   });
   check("js-disabled: content rendered", !!visible);
   const htmlClass = await page.evaluate(() => document.documentElement.className);
@@ -98,6 +98,10 @@ const check = (name, ok, extra = "") => {
     .count();
   check("keyboard: Esc closes drawer", closed === 1);
 
+  // copy button (visible while REST tab is active)
+  const copyBtn = page.getByRole("button", { name: "Copy command" });
+  check("keyboard: copy button present", (await copyBtn.count()) === 1);
+
   // tabs widget keyboard
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.locator('[role="tab"]').first().focus();
@@ -107,14 +111,14 @@ const check = (name, ok, extra = "") => {
     .getAttribute("aria-selected");
   check("keyboard: tab arrow nav", sdkSelected === "true");
 
-  // step rows focusable
+  // timeline rows focusable
   const stepFocus = await page.evaluate(() => {
-    const li = document.querySelector("#how-it-works li[tabindex]");
+    const li = document.querySelector("#how-it-works li.tl-row");
     if (!li) return false;
     li.focus();
     return document.activeElement === li;
   });
-  check("keyboard: step rows focusable", stepFocus);
+  check("keyboard: timeline rows focusable", stepFocus);
 
   await page.close();
 }

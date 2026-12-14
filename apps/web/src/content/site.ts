@@ -17,7 +17,7 @@ export const navLinks = [
 
 export const footerLinks = {
   product: [
-    { label: "Features", href: "/#features" },
+    { label: "Overview", href: "/" },
     { label: "How it works", href: "/#how-it-works" },
     { label: "Limits", href: "/#limits" },
     { label: "Pricing", href: "/#pricing" },
