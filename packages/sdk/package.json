@@ -1,0 +1,7 @@
+{
+  "name": "@cautio/sdk",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Cautio SDK (not published yet; REST API is the V1 contract)",
+  "license": "MIT"
+}
