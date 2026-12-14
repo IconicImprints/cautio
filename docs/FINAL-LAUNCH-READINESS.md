@@ -114,6 +114,12 @@ project with synthetic accounts only.
 
 ## 11. Regression summary — all executed on `phase-11-production-verification`
 
+Phase 12 additions: PRs #16–#19 opened; `phase12-verify.mjs` 8/8 (worker 401
+without/with wrong secret, 3 ingested threshold events → 1 alert, worker re-run
+claims 0 and adds no alerts, revoked key → 401, cross-org events/projects
+invisible); SDK tarball re-packed and re-installed into a clean consumer
+(TypeScript check clean); `npm audit` still 0.
+
 | Check | Result |
 |---|---|
 | lint / typecheck / `next build` | clean (4 pre-existing script warnings) |
@@ -124,6 +130,7 @@ project with synthetic accounts only.
 | e2e-example | 5/5 |
 | beta-sim | 27/27 |
 | phase11-journey | 30/30 |
+| phase12-verify (targeted) | 8/8 |
 | hydration (`/`, `/signup`, `/login`, `/design`) | 0 console errors |
 | `/v1/health`, worker 401/200 | correct |
 | `supabase db lint` / backup rehearsal | BLOCKED — no Docker |
@@ -145,9 +152,9 @@ project with synthetic accounts only.
 **A. Private synthetic-data beta — YES, ready.** Every flow a beta developer
 would touch is verified working end-to-end on the integrated branch, including
 the detection→alert→webhook pipeline that had a real off-by-one bug (now fixed
-and pushed as `fix/worker-window-boundary`). Required before beta: merge the
-phase stack + fix branches in order, set the Vercel/GitHub secrets above, and
-`supabase db push` to the target project.
+and pushed as `fix/worker-window-boundary`). PRs are open: merge #8→#15, then
+#16→#19 (order in `docs/PRIVATE-BETA-SETUP.md`), run `supabase db push`, set
+the Vercel/GitHub secrets, and follow the beta setup checklist.
 
 **B. Public developer launch — NOT YET.** Blocked on configuration, not code:
 Vercel is missing `SUPABASE_SERVICE_ROLE_KEY`/`CRON_SECRET`, GitHub secrets for
