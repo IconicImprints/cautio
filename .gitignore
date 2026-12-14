@@ -16,3 +16,4 @@ next-env.d.ts
 .secrets/
 supabase/.temp/
 supabase/.branches/
+backups/

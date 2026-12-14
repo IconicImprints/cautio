@@ -22,7 +22,7 @@ Env vars (Production + Preview as appropriate):
 | Var | Purpose |
 |---|---|
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | anon key (public-safe) |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | publishable key (public-safe; the env name is PUBLISHABLE, not ANON) |
 | `SUPABASE_SERVICE_ROLE_KEY` | worker/notifications only — **never** expose to client |
 | `CRON_SECRET` | bearer token for `/api/internal/worker` |
 | `CAUTIO_WORKER_URL` | absolute URL of the deployment (used by GitHub Action) |

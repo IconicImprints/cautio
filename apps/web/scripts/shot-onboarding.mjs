@@ -42,10 +42,7 @@ const token = (await (await fetch(`${SUPA}/auth/v1/token?grant_type=password`, {
 })).json()).access_token;
 const H_USER = { apikey: PUB, Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
 
-// create org membership + project through the real RPCs
-await fetch(`${SUPA}/rest/v1/rpc/create_organization`, {
-  method: "POST", headers: H_USER, body: JSON.stringify({ p_name: "Shot Org" }),
-});
+// create_project auto-provisions the org on first use.
 const projectId = (await (await fetch(`${SUPA}/rest/v1/rpc/create_project`, {
   method: "POST", headers: H_USER,
   body: JSON.stringify({ p_name: "Demo Project", p_environment: "development" }),

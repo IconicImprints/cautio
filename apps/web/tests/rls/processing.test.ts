@@ -256,4 +256,44 @@ describe("phase 8: batch completion + beta feedback", () => {
     const theirs = await rest("beta_feedback?select=id", { jwt: other.jwt });
     expect(theirs.data === "" || (theirs.data as unknown[]).length === 0).toBe(true);
   });
+
+  it("notification delivery claim is atomic — concurrent workers can't double-claim", async () => {
+    const u = await makeUser("dlv");
+    const projectId = (await rpc("create_project", { p_name: "Dlv", p_environment: "development" }, u.jwt)).data as string;
+    const orgs = (await rest("organizations", { jwt: u.jwt })).data as { id: string }[];
+
+    // Seed a pending delivery directly (service role).
+    const ins = await fetch(`${SUPABASE_URL}/rest/v1/notification_deliveries`, {
+      method: "POST",
+      headers: { ...svcHeaders(), Prefer: "return=representation" },
+      body: JSON.stringify({
+        org_id: orgs[0]!.id, project_id: projectId, alert_id: null,
+        webhook_id: null, channel: "email", status: "pending",
+      }),
+    });
+    expect([200, 201]).toContain(ins.status);
+    const rows = (await ins.json()) as { id: string }[];
+    const deliveryId = rows[0]!.id;
+
+    // Two workers race the same CAS claim — exactly one may win.
+    const claim = () => fetch(
+      `${SUPABASE_URL}/rest/v1/notification_deliveries?id=eq.${deliveryId}` +
+        `&or=(status.in.(pending,failed),and(status.eq.sending,claimed_at.lt.${new Date(Date.now() - 120000).toISOString()}))` +
+        `&select=id`,
+      {
+        method: "PATCH",
+        headers: { ...svcHeaders(), Prefer: "return=representation", "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "sending", claimed_at: new Date().toISOString(), attempts: 1 }),
+      },
+    ).then(async (r) => ((await r.json()) as unknown[]).length);
+
+    const results = await Promise.all([claim(), claim(), claim()]);
+    expect(results.filter((n) => n === 1)).toHaveLength(1);
+
+    // Cleanup: mark failed so it doesn't linger as pending.
+    await fetch(`${SUPABASE_URL}/rest/v1/notification_deliveries?id=eq.${deliveryId}`, {
+      method: "PATCH", headers: svcHeaders(),
+      body: JSON.stringify({ status: "failed", claimed_at: null, last_error: "test_cleanup" }),
+    });
+  });
 });
