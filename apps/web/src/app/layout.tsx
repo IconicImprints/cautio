@@ -1,0 +1,56 @@
+import type { Metadata } from "next";
+import { GeistSans } from "geist/font/sans";
+import { GeistMono } from "geist/font/mono";
+import { site } from "@/content/site";
+import "./globals.css";
+
+export const metadata: Metadata = {
+  metadataBase: new URL(site.url),
+  title: {
+    default: "Cautio: Security monitoring and moderation for developers",
+    template: "%s — Cautio",
+  },
+  description: site.description,
+  alternates: { canonical: "/" },
+  openGraph: {
+    type: "website",
+    url: site.url,
+    siteName: "Cautio",
+    title: "Cautio: Security monitoring and moderation for developers",
+    description: site.description,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Cautio: Security monitoring and moderation for developers",
+    description: site.description,
+  },
+  robots: site.indexable
+    ? { index: true, follow: true }
+    : { index: false, follow: false },
+};
+
+export default function RootLayout({ children }: LayoutProps<"/">) {
+  return (
+    <html
+      lang="en"
+      className={`${GeistSans.variable} ${GeistMono.variable} h-full antialiased`}
+    >
+      <body className="flex min-h-full flex-col bg-base text-fg">
+        {/* Marks JS as enabled so scroll-reveal can hide content progressively.
+            With JS disabled the .reveal styles never apply and content is visible. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: "document.documentElement.classList.add('js')",
+          }}
+        />
+        <a
+          href="#main"
+          className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-raised focus:px-4 focus:py-2 focus:text-sm focus:text-fg"
+        >
+          Skip to content
+        </a>
+        {children}
+      </body>
+    </html>
+  );
+}

@@ -1,0 +1,133 @@
+@import "tailwindcss";
+
+@theme {
+  --color-base: #12110c;
+  --color-panel: #191813;
+  --color-raised: #1f1e19;
+  --color-line: rgb(255 255 255 / 0.08);
+  --color-line-strong: rgb(255 255 255 / 0.16);
+  --color-fg: #edece4;
+  --color-muted: #8a887d;
+  --color-dim: #5c5a52;
+  --color-accent: #6ee7b7;
+  --color-warn: #e8b24a;
+  --color-crit: #f26b5b;
+
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+body {
+  background: var(--color-base);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+}
+
+::selection {
+  background: var(--color-accent);
+  color: var(--color-base);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Scroll reveal: hidden only when JS is present (html.js set by inline script).
+   With JS disabled, content is visible by default. */
+.js .reveal {
+  opacity: 0;
+  transform: translateY(12px);
+  transition:
+    opacity 450ms ease-out,
+    transform 450ms ease-out;
+}
+
+.js .reveal.is-visible {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .js .reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
+
+/* Hero illustration row loop */
+@keyframes hero-row {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  6% {
+    opacity: 1;
+    transform: none;
+  }
+  88% {
+    opacity: 1;
+    transform: none;
+  }
+  96%,
+  100% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.hero-row {
+  animation: hero-row 16s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-row {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* How-it-works step panels: revealed on hover/focus, always visible on touch */
+.step-panel {
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    opacity 250ms ease-out,
+    transform 250ms ease-out;
+}
+
+.group:hover .step-panel,
+.group:focus-within .step-panel,
+.group:focus .step-panel {
+  opacity: 1;
+  transform: none;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .step-panel {
+    opacity: 1;
+    transform: none;
+  }
+  .step-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step-panel {
+    transition: none;
+  }
+}
