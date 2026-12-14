@@ -39,6 +39,7 @@ export default async function ProjectLayout({
         { label: "Detection rules", href: `${base}/rules` },
         { label: "Alerts", href: `${base}/alerts` },
         { label: "API keys", href: `${base}/keys` },
+        { label: "Notifications", href: `${base}/notifications` },
       ]}
       projectSwitcher={
         <p className="truncate px-1 text-sm font-medium text-fg">

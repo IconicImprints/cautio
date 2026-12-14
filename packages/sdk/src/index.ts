@@ -1,3 +1,5 @@
+import { createHash, createHmac } from "node:crypto";
+
 export type Severity = "info" | "warning" | "critical";
 
 export interface EventSource {
@@ -33,6 +35,12 @@ export interface CautioOptions {
   timeoutMs?: number;
   /** Retries for network errors / 5xx only (default 2). Never retries 4xx. */
   maxRetries?: number;
+  /**
+   * Sign requests with HMAC-SHA256 (X-Cautio-Timestamp / X-Cautio-Signature).
+   * Recommended for production; the server still accepts unsigned requests
+   * during migration. Default true.
+   */
+  signRequests?: boolean;
 }
 
 export class CautioError extends Error {
@@ -49,6 +57,13 @@ export class CautioError extends Error {
 const API_KEY_PATTERN = /^cau_[A-Za-z0-9_-]{43}$/;
 const DEFAULT_BASE = "https://cautio-web.vercel.app";
 const SEVERITIES = new Set(["info", "warning", "critical"]);
+
+function sha256Hex(s: string): string {
+  return createHash("sha256").update(s).digest("hex");
+}
+function hmacHex(secret: string, msg: string): string {
+  return createHmac("sha256", secret).update(msg).digest("hex");
+}
 
 function validate(input: IngestEventInput): void {
   if (!input || typeof input.type !== "string" || !input.type.trim() || input.type.length > 120) {
@@ -70,6 +85,7 @@ export class Cautio {
   private readonly baseUrl: string;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
+  private readonly signRequests: boolean;
 
   constructor(opts: CautioOptions) {
     if (!opts.apiKey || !API_KEY_PATTERN.test(opts.apiKey)) {
@@ -79,6 +95,12 @@ export class Cautio {
     this.baseUrl = (opts.baseUrl ?? DEFAULT_BASE).replace(/\/$/, "");
     this.timeoutMs = opts.timeoutMs ?? 10_000;
     this.maxRetries = opts.maxRetries ?? 2;
+    this.signRequests = opts.signRequests ?? true;
+  }
+
+  /** Namespace matching the documented usage: cautio.events.ingest(…). */
+  get events(): { ingest: (input: IngestEventInput) => Promise<IngestResult> } {
+    return { ingest: (input) => this.ingest(input) };
   }
 
   async ingest(input: IngestEventInput): Promise<IngestResult> {
@@ -124,14 +146,24 @@ export class Cautio {
   private async request(path: string, body: unknown): Promise<Response> {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), this.timeoutMs);
+    const raw = JSON.stringify(body);
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${this.apiKey}`,
+    };
+    if (this.signRequests) {
+      const ts = Math.floor(Date.now() / 1000);
+      headers["X-Cautio-Timestamp"] = String(ts);
+      headers["X-Cautio-Signature"] = hmacHex(
+        this.apiKey,
+        `POST\n${path}\n${ts}\n${sha256Hex(raw)}`,
+      );
+    }
     try {
       return await fetch(`${this.baseUrl}${path}`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${this.apiKey}`,
-        },
-        body: JSON.stringify(body),
+        headers,
+        body: raw,
         signal: ctrl.signal,
       });
     } finally {
