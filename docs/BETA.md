@@ -30,14 +30,22 @@ threshold rule, API key and live webhook deliveries) — ask for access.
 - Retention purge runs on demand or via the scheduled worker when
   `CAUTIO_RETENTION_APPLY=true`.
 - The public status page shows coarse counters, not per-tenant health.
-- SDK is source-built (`dist`); not yet on npm.
+- SDK packs cleanly for npm (`@cautio/sdk`); publication pending authorization.
 
 ## Feedback
 
-Report issues via GitHub Issues on the repository or the feedback
-channel shared with beta participants. Include: project id, event type,
-timestamps, and the `worker_runs`/delivery status visible in the
-dashboard — never include API secrets or webhook secrets.
+Every project overview has a **Send feedback** form (bug, false positive,
+integration difficulty, missing feature, other) — it lands in the
+`beta_feedback` table visible to org members. You can also report issues
+via GitHub Issues. Include: project id, event type, timestamps, and the
+`worker_runs`/delivery status visible in the dashboard — never include
+API secrets or webhook secrets.
+
+## Example integration
+
+`examples/auth-events/` is a runnable auth service that reports
+login success/failure to Cautio with signed requests — see its README
+for the full walkthrough (rule → alert in ~5 minutes).
 
 ## Troubleshooting
 

@@ -227,6 +227,55 @@ export type Database = {
           },
         ]
       }
+      beta_feedback: {
+        Row: {
+          created_at: string
+          id: string
+          kind: string
+          message: string
+          org_id: string | null
+          page: string | null
+          project_id: string | null
+          user_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          kind: string
+          message: string
+          org_id?: string | null
+          page?: string | null
+          project_id?: string | null
+          user_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          kind?: string
+          message?: string
+          org_id?: string | null
+          page?: string | null
+          project_id?: string | null
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "beta_feedback_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "beta_feedback_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       detection_rules: {
         Row: {
           config: NonNullable<Json>
@@ -769,6 +818,7 @@ export type Database = {
         Args: { p_error?: string; p_event_id: string; p_status: string }
         Returns: undefined
       }
+      complete_events_batch: { Args: { p_results: Json }; Returns: number }
       create_api_key: {
         Args: {
           p_expires_at?: string
@@ -850,6 +900,15 @@ export type Database = {
           p_project_id: string
         }
         Returns: undefined
+      }
+      submit_beta_feedback: {
+        Args: {
+          p_kind: string
+          p_message: string
+          p_page?: string
+          p_project_id?: string
+        }
+        Returns: string
       }
       update_detection_rule: {
         Args: {
