@@ -7,7 +7,9 @@ you ban users. Your app checks one endpoint to enforce it.
 ## Status
 
 Early development. V1 scope and decisions are locked in [docs/PROJECT.md](docs/PROJECT.md).
-The public landing page lives in `apps/web`.
+The public landing page lives in `apps/web`, alongside real accounts on
+Supabase: email-verified signup, login, password reset, first-project
+onboarding, and tenancy tables protected by Row Level Security.
 
 ## Layout
 

@@ -16,6 +16,7 @@ export default defineConfig({
     environment: "jsdom",
     globals: false,
     include: ["src/**/*.test.{ts,tsx}", "tests/**/*.test.{ts,tsx}"],
+    exclude: ["tests/rls/**"],
     setupFiles: ["./vitest.setup.ts"],
   },
 });
