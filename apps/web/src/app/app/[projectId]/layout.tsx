@@ -1,10 +1,8 @@
 import type { ReactNode } from "react";
-import { notFound } from "next/navigation";
 import { AppShell } from "@/components/ui/AppShell";
 import { SignOutButton } from "@/components/auth/SignOutButton";
 import { requireUser } from "@/lib/auth/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { uuidSchema } from "@/lib/auth/schemas";
 
 export const instant = false;
 
@@ -17,7 +15,6 @@ export default async function ProjectLayout({
 }) {
   const user = await requireUser();
   const { projectId } = await params;
-  if (!uuidSchema.safeParse(projectId).success) notFound();
 
   const supabase = await createSupabaseServerClient();
   const { data: project } = await supabase
@@ -26,8 +23,11 @@ export default async function ProjectLayout({
     .eq("id", projectId)
     .maybeSingle();
 
-  // Not found OR another tenant's project — identical 404.
-  if (!project) notFound();
+  // When the project is missing or foreign, render children without the
+  // shell: each page re-checks and calls notFound(), which resolves to the
+  // segment not-found boundary ("Project not found"). A notFound() thrown
+  // here would bubble to the ROOT boundary instead.
+  if (!project) return <>{children}</>;
 
   const base = `/app/${project.id}`;
 
