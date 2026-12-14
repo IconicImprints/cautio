@@ -34,4 +34,7 @@ export const footerLinks = {
     { label: "Sign in", href: "/login" },
     { label: "Start free", href: "/signup" },
   ],
+  social: [
+    { label: "GitHub", href: site.githubUrl },
+  ],
 } as const;
