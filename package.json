@@ -9,6 +9,7 @@
     "dev": "npm run dev -w @cautio/web",
     "build": "npm run build -w @cautio/web",
     "lint": "npm run lint -w @cautio/web",
-    "typecheck": "npm run typecheck -w @cautio/web"
+    "typecheck": "npm run typecheck -w @cautio/web",
+    "test": "npm run test -w @cautio/web"
   }
 }

@@ -54,3 +54,44 @@ MIT.
 - `SITE_URL` — canonical site URL (safe default in code).
 - `SITE_INDEXABLE` — `"true"` enables search indexing; default `"false"`
   (site is noindex until launch).
+- `DESIGN_PAGE_ENABLED` — `"true"` exposes `/design` (component showcase);
+  it 404s in production builds otherwise. Always noindex.
+
+## Architecture decisions (locked)
+
+- API routes live at `/v1/*` directly (`src/app/v1/...`), NOT under `/api`.
+  Matches the landing snippets (`POST /v1/events`).
+- No third-party UI library. Hand-built components on Tailwind v4 tokens,
+  native elements, and native `<dialog>`, in `apps/web/src/components/ui/`.
+- Allowed small deps: clsx, server-only, zod, vitest,
+  @testing-library/react, @testing-library/user-event, jsdom,
+  @vitejs/plugin-react. Anything else requires approval first.
+- Dark theme only in V1; tokens stay semantic.
+- `/design` is gated twice: `src/proxy.ts` returns a real 404 before render
+  (workaround for the Next.js cacheComponents bug where `notFound()` returns
+  HTTP 200), and the page re-checks the flag per request. Always noindex.
+- Env vars are validated lazily via `src/lib/env.ts` (zod + `server-only`);
+  errors list variable NAMES only, never values. No `env.public.ts` exists —
+  no `NEXT_PUBLIC_*` value is used yet.
+- Standard API error shape: `{ "error": { "code", "message" } }` via
+  `src/lib/api/errors.ts` (`apiError`, `methodNotAllowed`).
+- `/v1/health` returns `{"status":"ok"}` with `Cache-Control: no-store`;
+  other methods return 405 + `Allow` header.
+- Exactly one implementation each of Tabs (`ui/Tabs.tsx`) and CopyButton
+  (`ui/CopyButton.tsx`); the landing page uses them via `CommandTabs`.
+
+## Repo workflow
+
+- `main` is the integration branch. Work happens on `phase-N-*` branches.
+- Conventional Commits. Small, reviewable commits.
+- PRs are squash-merged only with explicit approval. Never force-push `main`.
+- CI (`.github/workflows/ci.yml`): lint, typecheck, build, test on PRs and
+  pushes to `main`.
+
+## Phase log
+
+- Phase 1 (foundation): env validation, `/v1/health`, API error shape,
+  in-app UI kit (`src/components/ui/`), gated `/design` showcase, global
+  error/not-found pages, Prettier/EditorConfig, Vitest + RTL, CI workflow,
+  dependabot, PR template, `.nvmrc` (Node 24). `tsconfig` has `strict` +
+  `noUncheckedIndexedAccess`.
