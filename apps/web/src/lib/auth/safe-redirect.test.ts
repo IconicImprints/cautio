@@ -15,7 +15,7 @@ describe("sanitizeNext", () => {
     expect(sanitizeNext("https://evil.com")).toBe("/app");
     expect(sanitizeNext("//evil.com")).toBe("/app");
     expect(sanitizeNext("/\\evil.com")).toBe("/app");
-    expect(sanitizeNext("https://cautio.dev/app")).toBe("/app");
+    expect(sanitizeNext("https://cautio-web.vercel.app/app")).toBe("/app");
   });
 
   it("rejects javascript and data schemes", () => {

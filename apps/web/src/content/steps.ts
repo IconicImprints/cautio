@@ -28,7 +28,7 @@ export const steps: Step[] = [
     panelLabel: ".env",
     panelLines: [
       "CAUTIO_SECRET_KEY=csk_live_…",
-      "CAUTIO_API_URL=https://api.cautio.dev",
+      "CAUTIO_API_URL=https://cautio-web.vercel.app",
     ],
   },
   {

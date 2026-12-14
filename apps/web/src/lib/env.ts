@@ -5,7 +5,7 @@ const envSchema = z.object({
   NODE_ENV: z
     .enum(["development", "test", "production"])
     .default("development"),
-  SITE_URL: z.url().default("https://cautio.dev"),
+  SITE_URL: z.url().default("https://cautio-web.vercel.app"),
   SITE_INDEXABLE: z
     .enum(["true", "false"])
     .default("false")

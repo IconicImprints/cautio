@@ -25,7 +25,7 @@ describe("appOrigin", () => {
   it("always uses SITE_URL in production", async () => {
     vi.stubEnv("NODE_ENV", "production");
     setHost("localhost:3000");
-    expect(await appOrigin()).toBe("https://cautio.dev");
+    expect(await appOrigin()).toBe("https://cautio-web.vercel.app");
   });
 
   it("uses localhost host in development", async () => {
@@ -47,10 +47,10 @@ describe("appOrigin", () => {
   it("falls back to SITE_URL for foreign hosts", async () => {
     vi.stubEnv("NODE_ENV", "development");
     setHost("evil.example.com");
-    expect(await appOrigin()).toBe("https://cautio.dev");
+    expect(await appOrigin()).toBe("https://cautio-web.vercel.app");
     setHost("cautio-evil.vercel.app"); // not the team pattern
-    expect(await appOrigin()).toBe("https://cautio.dev");
+    expect(await appOrigin()).toBe("https://cautio-web.vercel.app");
     setHost(null);
-    expect(await appOrigin()).toBe("https://cautio.dev");
+    expect(await appOrigin()).toBe("https://cautio-web.vercel.app");
   });
 });

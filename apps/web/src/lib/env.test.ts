@@ -23,7 +23,7 @@ afterEach(() => {
 describe("env", () => {
   it("applies safe defaults when nothing is set", async () => {
     const env = await loadEnv({ NODE_ENV: "test" });
-    expect(env.SITE_URL).toBe("https://cautio.dev");
+    expect(env.SITE_URL).toBe("https://cautio-web.vercel.app");
     expect(env.SITE_INDEXABLE).toBe(false);
     expect(env.DESIGN_PAGE_ENABLED).toBe(false);
     expect(env.NODE_ENV).toBe("test");
