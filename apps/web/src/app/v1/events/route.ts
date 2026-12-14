@@ -1,12 +1,14 @@
 import { apiError, methodNotAllowed } from "@/lib/api/errors";
 import { ingestEventSchema } from "@/lib/api/events-schema";
 import { parseApiKey } from "@/lib/api/key-format";
+import { verifySignature } from "@/lib/api/signing";
 import { createSupabaseAnonClient } from "@/lib/supabase/anon";
 import { ingestEvent } from "@/lib/api/events";
 
-// Phase 4 foundation endpoint — functional but not yet production-hardened
-// (per-instance rate limiting, no request signing). Documented in
-// docs/PROJECT.md.
+// Requests may optionally carry X-Cautio-Timestamp + X-Cautio-Signature
+// (HMAC-SHA256 over "POST\n/v1/events\n<ts>\n<sha256(body)>" keyed by the API
+// secret). Unsigned requests are still accepted for backward compatibility;
+// see docs/PROJECT.md for the migration path to required signing.
 
 const RATE_LIMIT = 60;
 const RATE_WINDOW_MS = 60_000;
@@ -47,9 +49,29 @@ export async function POST(request: Request) {
     return res;
   }
 
+  const rawBody = await request.text();
+
+  // Optional request signing. If either signature header is present, both
+  // must verify — a bad signature is rejected, never silently downgraded.
+  const ts = request.headers.get("x-cautio-timestamp");
+  const sig = request.headers.get("x-cautio-signature");
+  if (ts !== null || sig !== null) {
+    const ok = verifySignature({
+      secret: key.secret,
+      method: "POST",
+      path: "/v1/events",
+      body: rawBody,
+      timestamp: ts,
+      signature: sig,
+    });
+    if (!ok) {
+      return apiError(401, "unauthorized", "Invalid request signature.");
+    }
+  }
+
   let body: unknown;
   try {
-    body = await request.json();
+    body = JSON.parse(rawBody);
   } catch {
     return apiError(400, "bad_request", "Request body must be JSON.");
   }

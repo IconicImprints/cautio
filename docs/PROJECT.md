@@ -201,3 +201,55 @@ MIT.
   production-hardened (no request signing, per-instance rate limit).
 - There is no API-key management UI yet — that is Phase 5 dashboard
   work. Keys are created via the RPC (tests exercise it directly).
+
+## Phase 5B decisions (detection engine, alerts, SDK)
+
+- Event processing: `claim_security_events` (SKIP LOCKED, service_role
+  only, stale-claim reclaim >5min, attempts++) + `complete_event_processing`
+  (processed/failed, dead at 5 attempts). Worker core in
+  `src/lib/worker/run.ts`; CLI wrapper `scripts/process-events.ts`.
+- Detection rules are data, not code: `event_threshold` and
+  `distinct_field_threshold` types with zod-clamped config — nothing
+  user-supplied is executed.
+- Alert dedupe: unique index `alerts_event_rule_idx` on
+  (event_id, rule_id); inserts conflict-tolerant.
+- Shared rate limiting: `rate_limit_buckets` + `rate_limit_hit` RPC
+  (atomic upsert, fixed window) — replaces in-memory limiter on
+  `/v1/events` (60/min per key prefix).
+- `@cautio/sdk` (packages/sdk): ESM, `Cautio` client with validation,
+  timeout, retry only on transport/5xx, `dedupeKey` support.
+
+## Phase 6 decisions (production readiness)
+
+- Scheduling: Vercel Cron → `GET /api/internal/worker` every 5 min
+  (vercel.json `crons`). Auth: `Authorization: Bearer $CRON_SECRET`
+  (timing-safe compare); Vercel injects it automatically. Route needs
+  `SUPABASE_SERVICE_ROLE_KEY` + `NEXT_PUBLIC_SUPABASE_URL` env vars —
+  server-only, allowlisted in security-scans.test.ts.
+- Worker runs are logged to `worker_runs` (claimed/processed/failed/
+  alerts/notifications counts + error) for ops visibility.
+- Notifications: `webhooks` (per-project, `alert.created` events,
+  HMAC-SHA256 signed deliveries via X-Cautio-Signature/Timestamp/Event
+  headers, secret shown once + column-level grant excludes it from
+  SELECT), `notification_deliveries` (pending/sent/failed/skipped,
+  attempts ≤5, response codes), `notification_preferences`
+  (email_enabled, min_severity info|warning|critical).
+- SSRF: two layers — `webhook_input_valid` SQL + `isAllowedWebhookUrl`
+  TS check reject localhost/private IP literals/internal TLDs/credentials
+  at write time; delivery re-checks DNS resolution and every resolved IP
+  must be public. `redirect: "error"` prevents redirect-based bypass.
+- Email: minimal SMTP client (`src/lib/notifications/smtp.ts`) driven by
+  `CAUTIO_SMTP_URL` (smtp:// or smtps://) + `CAUTIO_EMAIL_FROM` +
+  `CAUTIO_ALERT_EMAIL_TO`. Unset → deliveries recorded `skipped`/
+  `smtp_not_configured`; nothing is faked. Per-user email prefs are a
+  later phase.
+- Request signing: optional `X-Cautio-Timestamp` + `X-Cautio-Signature`
+  on `/v1/events`; HMAC-SHA256 over `POST\n/v1/events\n<ts>\n<sha256(body)>`
+  keyed by the API secret, ±300s window, timing-safe compare. Unsigned
+  requests still accepted (migration path documented); SDK signs by
+  default (`signRequests: true`).
+- Retention: `projects.retention_days` (7–3650, default 90) +
+  `set_project_retention` RPC + `purge_project_events` RPC (batched ≤5000,
+  skips events referenced by open/acknowledged alerts, dry-run default,
+  service-role bypass for scheduled purges without audit flooding).
+  `scripts/retention.ts` is dry-run unless `--apply`.

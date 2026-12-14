@@ -15,13 +15,11 @@ function mockFetch(status: number, body: unknown = {}) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Cautio SDK", () => {
-  it("rejects invalid api keys and inputs", () => {
+  it("rejects invalid api keys and inputs", async () => {
     expect(() => new Cautio({ apiKey: "nope" })).toThrow(CautioError);
     const c = new Cautio({ apiKey: KEY });
-    expect(() =>
-      c.ingest({ type: "", severity: "info" } as never),
-    ).rejects.toThrow();
-    expect(() =>
+    await expect(c.ingest({ type: "", severity: "info" } as never)).rejects.toThrow();
+    await expect(
       c.ingest({ type: "x", severity: "fatal" as never }),
     ).rejects.toThrow(CautioError);
   });
@@ -72,5 +70,26 @@ describe("Cautio SDK", () => {
     const c = new Cautio({ apiKey: KEY, baseUrl: "http://x.test" });
     const r = await c.ingest({ type: "t", severity: "info" });
     expect(r).toEqual({ eventId: null, deduplicated: true });
+  });
+});
+
+describe("request signing", () => {
+  it("sends X-Cautio-Timestamp and a valid X-Cautio-Signature by default", async () => {
+    const f = mockFetch(202, { event_id: "e1" });
+    vi.stubGlobal("fetch", f);
+    const c = new Cautio({ apiKey: KEY, baseUrl: "http://x.test" });
+    await c.ingest({ type: "t", severity: "info" });
+    const headers = (f.mock.calls[0]![1] as RequestInit).headers as Record<string, string>;
+    expect(headers["X-Cautio-Timestamp"]).toMatch(/^\d+$/);
+    expect(headers["X-Cautio-Signature"]).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("can disable signing", async () => {
+    const f = mockFetch(202, { event_id: "e1" });
+    vi.stubGlobal("fetch", f);
+    const c = new Cautio({ apiKey: KEY, baseUrl: "http://x.test", signRequests: false });
+    await c.ingest({ type: "t", severity: "info" });
+    const headers = (f.mock.calls[0]![1] as RequestInit).headers as Record<string, string>;
+    expect(headers["X-Cautio-Signature"]).toBeUndefined();
   });
 });

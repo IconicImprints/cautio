@@ -12,6 +12,31 @@ export type Database = {
   __InternalSupabase: {
     PostgrestVersion: "17.1"
   }
+  graphql_public: {
+    Tables: {
+      [_ in never]: never
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      graphql: {
+        Args: {
+          extensions?: Json
+          operationName?: string
+          query?: string
+          variables?: Json
+        }
+        Returns: Json
+      }
+    }
+    Enums: {
+      [_ in never]: never
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
   public: {
     Tables: {
       alerts: {
@@ -257,6 +282,121 @@ export type Database = {
           },
         ]
       }
+      notification_deliveries: {
+        Row: {
+          alert_id: string | null
+          attempts: number
+          channel: string
+          created_at: string
+          id: string
+          last_error: string | null
+          org_id: string
+          project_id: string
+          response_code: number | null
+          sent_at: string | null
+          status: string
+          webhook_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          alert_id?: string | null
+          attempts?: number
+          channel: string
+          created_at?: string
+          id?: string
+          last_error?: string | null
+          org_id: string
+          project_id: string
+          response_code?: number | null
+          sent_at?: string | null
+          status?: string
+          webhook_id?: string | null
+        }
+        Update: {
+          alert_id?: string | null
+          attempts?: number
+          channel?: string
+          created_at?: string
+          id?: string
+          last_error?: string | null
+          org_id?: string
+          project_id?: string
+          response_code?: number | null
+          sent_at?: string | null
+          status?: string
+          webhook_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notification_deliveries_alert_id_fkey"
+            columns: ["alert_id"]
+            isOneToOne: false
+            referencedRelation: "alerts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notification_deliveries_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notification_deliveries_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notification_deliveries_webhook_id_fkey"
+            columns: ["webhook_id"]
+            isOneToOne: false
+            referencedRelation: "webhooks"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      notification_preferences: {
+        Row: {
+          email_enabled: boolean
+          min_severity: string
+          org_id: string
+          project_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          email_enabled?: boolean
+          min_severity?: string
+          org_id: string
+          project_id: string
+          updated_at?: string
+        }
+        Update: {
+          email_enabled?: boolean
+          min_severity?: string
+          org_id?: string
+          project_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notification_preferences_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notification_preferences_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: true
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       org_members: {
         Row: {
           created_at: string
@@ -317,6 +457,7 @@ export type Database = {
           last_event_at: string | null
           name: string
           org_id: string
+          retention_days: number
           updated_at: string
         }
         ComputedFields: never
@@ -327,6 +468,7 @@ export type Database = {
           last_event_at?: string | null
           name: string
           org_id: string
+          retention_days?: number
           updated_at?: string
         }
         Update: {
@@ -336,6 +478,7 @@ export type Database = {
           last_event_at?: string | null
           name?: string
           org_id?: string
+          retention_days?: number
           updated_at?: string
         }
         Relationships: [
@@ -450,6 +593,101 @@ export type Database = {
           },
         ]
       }
+      webhooks: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          enabled: boolean
+          events: string[]
+          id: string
+          org_id: string
+          project_id: string
+          secret: string
+          updated_at: string
+          url: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          enabled?: boolean
+          events?: string[]
+          id?: string
+          org_id: string
+          project_id: string
+          secret: string
+          updated_at?: string
+          url: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          enabled?: boolean
+          events?: string[]
+          id?: string
+          org_id?: string
+          project_id?: string
+          secret?: string
+          updated_at?: string
+          url?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "webhooks_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "webhooks_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      worker_runs: {
+        Row: {
+          alerts: number
+          claimed: number
+          error: string | null
+          failed: number
+          finished_at: string | null
+          id: string
+          notifications_failed: number
+          notifications_sent: number
+          processed: number
+          started_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          alerts?: number
+          claimed?: number
+          error?: string | null
+          failed?: number
+          finished_at?: string | null
+          id?: string
+          notifications_failed?: number
+          notifications_sent?: number
+          processed?: number
+          started_at?: string
+        }
+        Update: {
+          alerts?: number
+          claimed?: number
+          error?: string | null
+          failed?: number
+          finished_at?: string | null
+          id?: string
+          notifications_failed?: number
+          notifications_sent?: number
+          processed?: number
+          started_at?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
@@ -511,7 +749,12 @@ export type Database = {
         Args: { p_environment: string; p_name: string }
         Returns: string
       }
+      create_webhook: {
+        Args: { p_events?: string[]; p_project_id: string; p_url: string }
+        Returns: Json
+      }
       delete_detection_rule: { Args: { p_rule_id: string }; Returns: undefined }
+      delete_webhook: { Args: { p_webhook_id: string }; Returns: undefined }
       detection_rule_input_valid: {
         Args: { p_config: Json; p_name: string; p_type: string }
         Returns: boolean
@@ -530,13 +773,30 @@ export type Database = {
         Returns: string
       }
       is_org_member: { Args: { p_org_id: string }; Returns: boolean }
+      purge_project_events: {
+        Args: { p_dry_run?: boolean; p_limit?: number; p_project_id: string }
+        Returns: Json
+      }
       rate_limit_hit: {
         Args: { p_key: string; p_limit: number; p_window_seconds: number }
         Returns: Json
       }
       revoke_api_key: { Args: { p_key_id: string }; Returns: undefined }
+      rotate_webhook_secret: { Args: { p_webhook_id: string }; Returns: string }
       set_alert_status: {
         Args: { p_alert_id: string; p_status: string }
+        Returns: undefined
+      }
+      set_notification_preferences: {
+        Args: {
+          p_email_enabled: boolean
+          p_min_severity: string
+          p_project_id: string
+        }
+        Returns: undefined
+      }
+      set_project_retention: {
+        Args: { p_project_id: string; p_retention_days: number }
         Returns: undefined
       }
       update_detection_rule: {
@@ -549,6 +809,15 @@ export type Database = {
         }
         Returns: undefined
       }
+      update_webhook: {
+        Args: {
+          p_enabled?: boolean
+          p_events?: string[]
+          p_url?: string
+          p_webhook_id: string
+        }
+        Returns: undefined
+      }
       validate_api_key: {
         Args: { p_prefix: string; p_secret: string }
         Returns: {
@@ -557,6 +826,10 @@ export type Database = {
           project_id: string
           scopes: string[]
         }[]
+      }
+      webhook_input_valid: {
+        Args: { p_events: string[]; p_url: string }
+        Returns: boolean
       }
     }
     Enums: {
@@ -686,6 +959,9 @@ export type CompositeTypes<
     : never
 
 export const Constants = {
+  graphql_public: {
+    Enums: {},
+  },
   public: {
     Enums: {},
   },

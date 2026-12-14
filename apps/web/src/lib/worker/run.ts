@@ -1,0 +1,512 @@
+// Shared event-processing worker core. Used by scripts/process-events.ts
+// (manual/CLI) and app/api/internal/worker (Vercel Cron). All Supabase access
+// is via the service key supplied by the caller; nothing is stored here.
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
+import {
+  evaluateRule,
+  extractField,
+  parseRuleConfig,
+  type DetectionRuleLike,
+  type SecurityEventLike,
+} from "../detection/evaluate";
+import { isAllowedWebhookUrl, isPublicIp } from "../notifications/webhook-url";
+import { signPayload } from "../api/signing";
+import { sendSmtpMail } from "../notifications/smtp";
+
+export interface WorkerOptions {
+  supabaseUrl: string;
+  serviceKey: string;
+  batchSize?: number;
+  maxBatches?: number;
+  /** Stop claiming new batches after this many ms (cron time budget). */
+  timeBudgetMs?: number;
+  log?: (msg: string) => void;
+}
+
+export interface WorkerStats {
+  claimed: number;
+  processed: number;
+  failed: number;
+  alerts: number;
+  notificationsSent: number;
+  notificationsFailed: number;
+  batches: number;
+  durationMs: number;
+  error?: string;
+}
+
+interface EventRow extends SecurityEventLike {
+  id: string;
+  org_id: string;
+  project_id: string;
+}
+
+interface CreatedAlert {
+  id: string;
+  org_id: string;
+  project_id: string;
+  severity: string;
+  title: string;
+  message: string;
+}
+
+const SEVERITY_RANK: Record<string, number> = { info: 0, warning: 1, critical: 2 };
+
+function headers(serviceKey: string) {
+  return {
+    apikey: serviceKey,
+    Authorization: `Bearer ${serviceKey}`,
+    "Content-Type": "application/json",
+  };
+}
+
+function makeClient(url: string, serviceKey: string) {
+  const base = `${url}/rest/v1`;
+  const h = headers(serviceKey);
+  return {
+    async rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
+      const res = await fetch(`${base}/rpc/${fn}`, {
+        method: "POST",
+        headers: h,
+        body: JSON.stringify(args),
+      });
+      const text = await res.text();
+      if (!res.ok) throw new Error(`${fn} -> ${res.status}: ${text.slice(0, 300)}`);
+      return (text ? JSON.parse(text) : null) as T;
+    },
+    async rest<T>(pathQuery: string): Promise<T> {
+      const res = await fetch(`${base}/${pathQuery}`, { headers: h });
+      if (!res.ok) throw new Error(`rest ${pathQuery} -> ${res.status}`);
+      return (await res.json()) as T;
+    },
+    async insertAlert(alert: {
+      org_id: string;
+      project_id: string;
+      rule_id: string;
+      event_id: string;
+      severity: string;
+      title: string;
+      message: string;
+    }): Promise<string | null> {
+      const res = await fetch(`${base}/alerts`, {
+        method: "POST",
+        headers: { ...h, Prefer: "return=representation" },
+        body: JSON.stringify(alert),
+      });
+      if (res.status === 409) return null; // dedupe: (event_id, rule_id)
+      if (!res.ok) throw new Error(`insert alert -> ${res.status}`);
+      const rows = (await res.json()) as { id: string }[];
+      return rows[0]?.id ?? null;
+    },
+    async patch(pathQuery: string, body: unknown): Promise<void> {
+      const res = await fetch(`${base}/${pathQuery}`, {
+        method: "PATCH",
+        headers: h,
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error(`patch ${pathQuery} -> ${res.status}`);
+    },
+    async insert(pathQuery: string, body: unknown, prefer = "return=minimal"): Promise<unknown> {
+      const res = await fetch(`${base}/${pathQuery}`, {
+        method: "POST",
+        headers: { ...h, Prefer: prefer },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error(`insert ${pathQuery} -> ${res.status}`);
+      const text = await res.text();
+      return text ? JSON.parse(text) : null;
+    },
+  };
+}
+
+type Client = ReturnType<typeof makeClient>;
+
+async function processEvent(
+  client: Client,
+  event: EventRow,
+  rules: DetectionRuleLike[],
+): Promise<CreatedAlert[]> {
+  const created: CreatedAlert[] = [];
+  for (const rule of rules) {
+    const cfg = parseRuleConfig(rule.type, rule.config);
+    if (!cfg.ok) continue;
+    const since = new Date(
+      new Date(event.occurred_at).getTime() - cfg.windowMinutes * 60_000,
+    ).toISOString();
+    const typeFilter = cfg.eventType ?? event.type;
+    const base =
+      `security_events?project_id=eq.${event.project_id}` +
+      `&type=eq.${encodeURIComponent(typeFilter)}` +
+      `&occurred_at=gte.${since}` +
+      `&occurred_at=lte.${encodeURIComponent(event.occurred_at)}` +
+      `&select=id,source,payload`;
+
+    let typeCount = 0;
+    let distinctCount = 0;
+    if (cfg.kind === "event_threshold") {
+      const rows = await client.rest<{ id: string }[]>(`${base}&limit=10000`);
+      typeCount = rows.length;
+    } else {
+      const rows = await client.rest<{ id: string; source: unknown; payload: unknown }[]>(
+        `${base}&limit=10000`,
+      );
+      typeCount = rows.length;
+      const values = new Set<string>();
+      for (const r of rows) {
+        const fake: SecurityEventLike = {
+          id: event.id,
+          project_id: event.project_id,
+          type: event.type,
+          severity: event.severity,
+          occurred_at: event.occurred_at,
+          source: (r.source ?? {}) as Record<string, unknown>,
+          payload: (r.payload ?? {}) as Record<string, unknown>,
+        };
+        const v = extractField(fake, cfg.field!);
+        if (v != null) values.add(v);
+      }
+      distinctCount = values.size;
+    }
+
+    const match = evaluateRule(rule, event, { typeCount, distinctCount });
+    if (!match) continue;
+    const alertId = await client.insertAlert({
+      org_id: event.org_id,
+      project_id: event.project_id,
+      rule_id: match.ruleId,
+      event_id: event.id,
+      severity: match.severity,
+      title: match.title,
+      message: match.message,
+    });
+    if (alertId) {
+      created.push({
+        id: alertId,
+        org_id: event.org_id,
+        project_id: event.project_id,
+        severity: match.severity,
+        title: match.title,
+        message: match.message,
+      });
+    }
+  }
+  return created;
+}
+
+// --- Notification delivery -------------------------------------------------
+
+interface WebhookRow {
+  id: string;
+  url: string;
+  secret: string;
+  events: string[];
+  enabled?: boolean;
+}
+
+interface PrefRow {
+  email_enabled: boolean;
+  min_severity: string;
+}
+
+async function resolvePublicIps(hostname: string): Promise<string[]> {
+  const host = hostname.replace(/^\[|\]$/g, "");
+  if (isIP(host)) return [host];
+  const results = await lookup(host, { all: true });
+  return results.map((r) => r.address);
+}
+
+async function deliverWebhook(
+  hook: WebhookRow,
+  alert: CreatedAlert,
+): Promise<{ ok: boolean; code?: number; error?: string }> {
+  if (!isAllowedWebhookUrl(hook.url)) {
+    return { ok: false, error: "blocked_url" };
+  }
+  try {
+    const ips = await resolvePublicIps(new URL(hook.url).hostname);
+    if (ips.length === 0 || ips.some((ip) => !isPublicIp(ip))) {
+      return { ok: false, error: "blocked_resolution" };
+    }
+  } catch {
+    return { ok: false, error: "dns_failed" };
+  }
+
+  const timestamp = Math.floor(Date.now() / 1000);
+  const body = JSON.stringify({
+    id: `evt_${alert.id}`,
+    type: "alert.created",
+    created_at: new Date().toISOString(),
+    data: {
+      alert_id: alert.id,
+      project_id: alert.project_id,
+      severity: alert.severity,
+      title: alert.title,
+      message: alert.message,
+    },
+  });
+  const signature = signPayload(
+    hook.secret,
+    `POST\n/webhook\n${timestamp}\n${await sha256Hex(body)}`,
+  );
+
+  try {
+    const res = await fetch(hook.url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Cautio-Event": "alert.created",
+        "X-Cautio-Timestamp": String(timestamp),
+        "X-Cautio-Signature": signature,
+      },
+      body,
+      signal: AbortSignal.timeout(10_000),
+      redirect: "error",
+    });
+    return res.ok
+      ? { ok: true, code: res.status }
+      : { ok: false, code: res.status, error: `http_${res.status}` };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message.slice(0, 200) : "fetch_failed" };
+  }
+}
+
+async function sha256Hex(s: string): Promise<string> {
+  const { createHash } = await import("node:crypto");
+  return createHash("sha256").update(s).digest("hex");
+}
+
+const MAX_NOTIFY_ATTEMPTS = 5;
+
+// Enqueue deliveries for newly created alerts, then drain pending deliveries
+// (including retries from earlier runs).
+async function processNotifications(
+  client: Client,
+  alerts: CreatedAlert[],
+  stats: WorkerStats,
+): Promise<void> {
+  // 1. Enqueue: for each alert, matching enabled webhooks + email pref.
+  for (const alert of alerts) {
+    try {
+      const hooks = await client.rest<WebhookRow[]>(
+        `webhooks?project_id=eq.${alert.project_id}&enabled=eq.true` +
+          `&events=cs.{alert.created}&select=id,url,secret,events`,
+      );
+      const prefs = (
+        await client.rest<PrefRow[]>(
+          `notification_preferences?project_id=eq.${alert.project_id}&select=email_enabled,min_severity`,
+        )
+      )[0];
+
+      const rows: Record<string, unknown>[] = [];
+      for (const hook of hooks ?? []) {
+        rows.push({
+          org_id: alert.org_id,
+          project_id: alert.project_id,
+          alert_id: alert.id,
+          webhook_id: hook.id,
+          channel: "webhook",
+        });
+      }
+      if (prefs?.email_enabled) {
+        const rank = SEVERITY_RANK[alert.severity] ?? 0;
+        const minRank = SEVERITY_RANK[prefs.min_severity] ?? 1;
+        if (rank >= minRank) {
+          rows.push({
+            org_id: alert.org_id,
+            project_id: alert.project_id,
+            alert_id: alert.id,
+            webhook_id: null,
+            channel: "email",
+          });
+        }
+      }
+      if (rows.length) {
+        await client.insert("notification_deliveries", rows);
+      }
+    } catch (e) {
+      stats.notificationsFailed += 1;
+      console.error(`notify enqueue failed for alert ${alert.id}:`, e);
+    }
+  }
+
+  // 2. Drain pending/failed deliveries (bounded retries across runs).
+  const pending = await client.rest<
+    { id: string; channel: string; attempts: number; webhook_id: string | null; alert_id: string | null }[]
+  >(
+    `notification_deliveries?status=in.(pending,failed)&attempts=lt.${MAX_NOTIFY_ATTEMPTS}` +
+      `&order=created_at.asc&limit=50&select=id,channel,attempts,webhook_id,alert_id`,
+  );
+
+  for (const d of pending ?? []) {
+    const attempts = d.attempts + 1;
+    let result: { ok: boolean; code?: number; error?: string };
+    try {
+      if (d.channel === "webhook" && d.webhook_id) {
+        const hooks = await client.rest<WebhookRow[]>(
+          `webhooks?id=eq.${d.webhook_id}&select=id,url,secret,events,enabled`,
+        );
+        const alertRows = d.alert_id
+          ? await client.rest<CreatedAlert[]>(
+              `alerts?id=eq.${d.alert_id}&select=id,org_id,project_id,severity,title,message`,
+            )
+          : [];
+        const hook = hooks?.[0];
+        const alert = alertRows?.[0];
+        if (!hook || hook.enabled === false || !alert) {
+          result = { ok: false, error: "target_missing" };
+        } else if (!isAllowedWebhookUrl(hook.url)) {
+          result = { ok: false, error: "blocked_url" };
+        } else {
+          result = await deliverWebhook(hook, alert);
+        }
+      } else if (d.channel === "email") {
+        result = await deliverEmail(client, d.alert_id);
+      } else {
+        result = { ok: false, error: "unknown_channel" };
+      }
+    } catch (e) {
+      result = { ok: false, error: e instanceof Error ? e.message.slice(0, 200) : "error" };
+    }
+
+    const dead = !result.ok && attempts >= MAX_NOTIFY_ATTEMPTS;
+    await client.patch(`notification_deliveries?id=eq.${d.id}`, {
+      status: result.ok ? "sent" : dead ? "failed" : "pending",
+      attempts,
+      last_error: result.ok ? null : (result.error ?? "failed").slice(0, 500),
+      response_code: result.code ?? null,
+      sent_at: result.ok ? new Date().toISOString() : null,
+    });
+    if (result.ok) stats.notificationsSent += 1;
+    else stats.notificationsFailed += 1;
+  }
+}
+
+async function deliverEmail(
+  client: Client,
+  alertId: string | null,
+): Promise<{ ok: boolean; code?: number; error?: string }> {
+  const smtpUrl = process.env.CAUTIO_SMTP_URL;
+  const from = process.env.CAUTIO_EMAIL_FROM;
+  if (!smtpUrl || !from) {
+    return { ok: false, error: "smtp_not_configured" };
+  }
+  if (!alertId) return { ok: false, error: "no_alert" };
+  const alerts = await client.rest<CreatedAlert[]>(
+    `alerts?id=eq.${alertId}&select=id,project_id,severity,title,message`,
+  );
+  const alert = alerts?.[0];
+  if (!alert) return { ok: false, error: "alert_missing" };
+  // Member emails are not stored; send to the project org's members via
+  // auth admin is out of scope — use CAUTIO_ALERT_EMAIL_TO as the ops
+  // destination until per-user preferences exist.
+  const to = process.env.CAUTIO_ALERT_EMAIL_TO;
+  if (!to) return { ok: false, error: "no_recipient_configured" };
+  try {
+    await sendSmtpMail(smtpUrl, {
+      from,
+      to,
+      subject: `[Cautio] ${alert.severity}: ${alert.title}`,
+      text: `${alert.message}\n\nAlert ${alert.id} (project ${alert.project_id})`,
+    });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message.slice(0, 200) : "smtp_failed" };
+  }
+}
+
+// --- Main loop -------------------------------------------------------------
+
+export async function runWorker(opts: WorkerOptions): Promise<WorkerStats> {
+  const batch = Math.min(Math.max(opts.batchSize ?? 50, 1), 500);
+  const maxBatches = Math.min(Math.max(opts.maxBatches ?? 20, 1), 100);
+  const budget = opts.timeBudgetMs ?? 50_000;
+  const log = opts.log ?? (() => {});
+  const started = Date.now();
+  const client = makeClient(opts.supabaseUrl, opts.serviceKey);
+  const stats: WorkerStats = {
+    claimed: 0, processed: 0, failed: 0, alerts: 0,
+    notificationsSent: 0, notificationsFailed: 0, batches: 0,
+    durationMs: 0,
+  };
+  const createdAlerts: CreatedAlert[] = [];
+
+  try {
+    for (let i = 0; i < maxBatches; i++) {
+      if (Date.now() - started > budget) break;
+      const events = await client.rpc<EventRow[]>("claim_security_events", {
+        p_limit: batch,
+      });
+      if (!events || events.length === 0) break;
+      stats.claimed += events.length;
+      stats.batches += 1;
+
+      const projectIds = [...new Set(events.map((e) => e.project_id))];
+      const ruleRows = await client.rest<DetectionRuleLike[]>(
+        `detection_rules?project_id=in.(${projectIds.map((p) => `"${p}"`).join(",")})` +
+          `&enabled=eq.true&select=id,project_id,name,type,config,enabled`,
+      );
+      const rulesByProject = new Map<string, DetectionRuleLike[]>();
+      for (const r of ruleRows ?? []) {
+        if (!r.project_id) continue;
+        const list = rulesByProject.get(r.project_id) ?? [];
+        list.push(r);
+        rulesByProject.set(r.project_id, list);
+      }
+
+      for (const event of events) {
+        try {
+          const alerts = await processEvent(
+            client,
+            event,
+            rulesByProject.get(event.project_id) ?? [],
+          );
+          createdAlerts.push(...alerts);
+          stats.alerts += alerts.length;
+          await client.rpc("complete_event_processing", {
+            p_event_id: event.id,
+            p_status: "processed",
+          });
+          stats.processed += 1;
+        } catch (e) {
+          stats.failed += 1;
+          const msg = e instanceof Error ? e.message.slice(0, 500) : "unknown";
+          try {
+            await client.rpc("complete_event_processing", {
+              p_event_id: event.id,
+              p_status: "failed",
+              p_error: msg,
+            });
+          } catch {
+            /* stale-claim reclaim will retry */
+          }
+          log(`event ${event.id} failed: ${msg}`);
+        }
+      }
+      log(`batch ${stats.batches}: claimed ${events.length}, processed ${stats.processed}, alerts ${stats.alerts}`);
+    }
+
+    // Notifications: enqueue for new alerts, then drain pending deliveries.
+    await processNotifications(client, createdAlerts, stats);
+  } catch (e) {
+    stats.error = e instanceof Error ? e.message.slice(0, 500) : "worker_error";
+  } finally {
+    stats.durationMs = Date.now() - started;
+    try {
+      await client.insert("worker_runs", {
+        started_at: new Date(started).toISOString(),
+        finished_at: new Date().toISOString(),
+        claimed: stats.claimed,
+        processed: stats.processed,
+        failed: stats.failed,
+        alerts: stats.alerts,
+        notifications_sent: stats.notificationsSent,
+        notifications_failed: stats.notificationsFailed,
+        error: stats.error ?? null,
+      });
+    } catch {
+      /* monitoring must never break processing */
+    }
+  }
+  return stats;
+}

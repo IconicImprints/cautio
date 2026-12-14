@@ -32,13 +32,20 @@ describe("static security scans", () => {
   });
 
   it("never references service-role keys or secrets in src/", () => {
+    // Server-only exceptions: route handlers that run exclusively on the
+    // server (never bundled to the client) may read SUPABASE_SERVICE_ROLE_KEY.
+    const ALLOWLIST = new Set([
+      path.join("app", "api", "internal", "worker", "route.ts"),
+    ]);
     const offenders: string[] = [];
     for (const file of walk(srcRoot)) {
+      const rel = path.relative(srcRoot, file);
+      if (ALLOWLIST.has(rel)) continue;
       const content = readFileSync(file, "utf8");
       if (
         /service_role|sb_secret|SUPABASE_SERVICE/.test(content)
       ) {
-        offenders.push(path.relative(srcRoot, file));
+        offenders.push(rel);
       }
     }
     expect(offenders).toEqual([]);
