@@ -114,9 +114,9 @@ jobs:
           if [ "$dom" = "01" ]; then cp "store/$base.dump.enc" "store/monthly-${ym}.dump.enc"; fi
           git show "$GITHUB_SHA:apps/web/scripts/backup-retention.mjs" > /tmp/backup-retention.mjs
           node /tmp/backup-retention.mjs store || true
-          cat > store/backup-status.json <<EOF
-{"last_success_utc":"$(date -u +%FT%TZ)","file":"$base.dump.enc","size_bytes":$(stat -c%s "store/$base.dump.enc"),"verified":true,"retention":"daily-30d weekly-12 monthly-12"}
-EOF
+          printf '{"last_success_utc":"%s","file":"%s","size_bytes":%s,"verified":true,"retention":"daily-30d weekly-12 monthly-12"}\n' \
+            "$(date -u +%FT%TZ)" "$base.dump.enc" "$(stat -c%s "store/$base.dump.enc")" \
+            > store/backup-status.json
           git add -A store
           git commit -m "backup $base" || echo "nothing to commit"
           git push origin backup-store
