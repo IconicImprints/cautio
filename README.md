@@ -9,7 +9,10 @@ you ban users. Your app checks one endpoint to enforce it.
 Early development. V1 scope and decisions are locked in [docs/PROJECT.md](docs/PROJECT.md).
 The public landing page lives in `apps/web`, alongside real accounts on
 Supabase: email-verified signup, login, password reset, first-project
-onboarding, and tenancy tables protected by Row Level Security.
+onboarding, and tenancy tables protected by Row Level Security. The core
+database schema is in place — API keys (hashed secrets, scopes, expiry,
+revocation), security events with deduplication, detection rules and
+alerts — plus a `POST /v1/events` ingestion endpoint.
 
 ## Layout
 
