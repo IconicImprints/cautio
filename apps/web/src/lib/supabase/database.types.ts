@@ -434,9 +434,24 @@ export type Database = {
         }
         Returns: Json
       }
+      create_detection_rule: {
+        Args: {
+          p_config?: Json
+          p_enabled?: boolean
+          p_name: string
+          p_project_id: string
+          p_type: string
+        }
+        Returns: string
+      }
       create_project: {
         Args: { p_environment: string; p_name: string }
         Returns: string
+      }
+      delete_detection_rule: { Args: { p_rule_id: string }; Returns: undefined }
+      detection_rule_input_valid: {
+        Args: { p_config: Json; p_name: string; p_type: string }
+        Returns: boolean
       }
       ingest_event: {
         Args: {
@@ -453,6 +468,20 @@ export type Database = {
       }
       is_org_member: { Args: { p_org_id: string }; Returns: boolean }
       revoke_api_key: { Args: { p_key_id: string }; Returns: undefined }
+      set_alert_status: {
+        Args: { p_alert_id: string; p_status: string }
+        Returns: undefined
+      }
+      update_detection_rule: {
+        Args: {
+          p_config: Json
+          p_enabled: boolean
+          p_name: string
+          p_rule_id: string
+          p_type: string
+        }
+        Returns: undefined
+      }
       validate_api_key: {
         Args: { p_prefix: string; p_secret: string }
         Returns: {

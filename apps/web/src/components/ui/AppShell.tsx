@@ -80,7 +80,11 @@ export function AppShell({
       <nav aria-label="App" className="mt-4 flex-1 px-3">
         <ul className="flex flex-col gap-0.5">
           {navItems.map((item) => {
-            const isActive = item.active ?? pathname === item.href;
+            const isActive =
+              item.active ??
+              (pathname != null &&
+                (pathname === item.href ||
+                  pathname.startsWith(`${item.href}/`)));
             return (
               <li key={item.href}>
                 <Link

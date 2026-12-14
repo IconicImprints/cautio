@@ -61,23 +61,47 @@ export async function ingestEvent(
   return { eventId: null, unauthorized: !valid };
 }
 
-/**
- * Lists recent events for a project. RLS restricts rows to the caller's
- * org, so a foreign project id simply yields an empty list.
- */
-export async function listProjectEvents(
-  projectId: string,
-  limit = 50,
-): Promise<SecurityEvent[]> {
+export async function getEvent(eventId: string): Promise<SecurityEvent | null> {
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase
     .from("security_events")
     .select(
       "id,project_id,api_key_id,type,severity,occurred_at,received_at,source,payload,status,created_at",
     )
+    .eq("id", eventId)
+    .maybeSingle();
+  if (error) throw new Error(`getEvent failed: ${error.message}`);
+  return (data as SecurityEvent | null) ?? null;
+}
+
+export interface EventPage {
+  events: SecurityEvent[];
+  total: number;
+}
+
+export async function listProjectEvents(
+  projectId: string,
+  opts: { severity?: string; type?: string; offset?: number; limit?: number } = {},
+): Promise<EventPage> {
+  const supabase = await createSupabaseServerClient();
+  let query = supabase
+    .from("security_events")
+    .select(
+      "id,project_id,api_key_id,type,severity,occurred_at,received_at,source,payload,status,created_at",
+      { count: "exact" },
+    )
     .eq("project_id", projectId)
-    .order("occurred_at", { ascending: false })
-    .limit(Math.min(Math.max(limit, 1), 200));
+    .order("occurred_at", { ascending: false });
+  if (opts.severity) query = query.eq("severity", opts.severity);
+  if (opts.type) query = query.eq("type", opts.type);
+  const limit = Math.min(Math.max(opts.limit ?? 20, 1), 200);
+  const { data, error, count } = await query.range(
+    opts.offset ?? 0,
+    (opts.offset ?? 0) + limit - 1,
+  );
   if (error) throw new Error(`listProjectEvents failed: ${error.message}`);
-  return (data ?? []) as SecurityEvent[];
+  return {
+    events: (data ?? []) as SecurityEvent[],
+    total: count ?? 0,
+  };
 }
