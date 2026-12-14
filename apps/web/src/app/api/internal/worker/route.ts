@@ -32,6 +32,8 @@ export async function GET(req: Request) {
     batchSize: 100,
     maxBatches: 10,
     timeBudgetMs: 50_000,
+    // Destructive retention purges stay opt-in via env; default off.
+    retentionApply: process.env.CAUTIO_RETENTION_APPLY === "true",
   });
   return NextResponse.json(stats, { status: stats.error ? 500 : 200 });
 }

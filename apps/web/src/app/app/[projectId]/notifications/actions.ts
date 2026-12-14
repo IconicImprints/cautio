@@ -180,3 +180,31 @@ export async function purgeEventsDryRunAction(
     message: `Dry run: ${row.affected} event(s) older than ${row.cutoff.slice(0, 10)} would be deleted.`,
   };
 }
+
+const myPrefSchema = z.object({
+  project_id: uuidSchema,
+  email_enabled: z.boolean(),
+  min_severity: z.enum(["info", "warning", "critical"]),
+});
+
+export async function setMyNotificationPrefAction(
+  _prev: { status: string; message?: string },
+  formData: FormData,
+): Promise<{ status: string; message?: string }> {
+  await requireUser();
+  const parsed = myPrefSchema.safeParse({
+    project_id: formData.get("project_id"),
+    email_enabled: formData.get("email_enabled") === "on",
+    min_severity: formData.get("min_severity"),
+  });
+  if (!parsed.success) return { status: "error", message: "Invalid input." };
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase.rpc("set_user_notification_pref", {
+    p_project_id: parsed.data.project_id,
+    p_email_enabled: parsed.data.email_enabled,
+    p_min_severity: parsed.data.min_severity,
+  });
+  if (error) return { status: "error", message: "Could not save your preference." };
+  revalidatePath(`/app/${parsed.data.project_id}/notifications`);
+  return { status: "success", message: "Your preference was saved." };
+}

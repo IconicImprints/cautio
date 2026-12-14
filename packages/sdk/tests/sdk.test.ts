@@ -93,3 +93,24 @@ describe("request signing", () => {
     expect(headers["X-Cautio-Signature"]).toBeUndefined();
   });
 });
+
+describe("verifyWebhookSignature", () => {
+  it("verifies a correctly signed payload and rejects tampering", async () => {
+    const { verifyWebhookSignature } = await import("../src/index");
+    const { createHash, createHmac } = await import("node:crypto");
+    const secret = "whsec_test";
+    const body = JSON.stringify({ type: "alert.created", data: { alert_id: "a1" } });
+    const ts = Math.floor(Date.now() / 1000);
+    const canonical = `POST\n/webhook\n${ts}\n${createHash("sha256").update(body).digest("hex")}`;
+    const sig = createHmac("sha256", secret).update(canonical).digest("hex");
+    expect(
+      verifyWebhookSignature({ secret, timestamp: ts, signature: sig, rawBody: body }),
+    ).toBe(true);
+    expect(
+      verifyWebhookSignature({ secret, timestamp: ts, signature: sig, rawBody: body + "x" }),
+    ).toBe(false);
+    expect(
+      verifyWebhookSignature({ secret, timestamp: ts - 400, signature: sig, rawBody: body }),
+    ).toBe(false);
+  });
+});

@@ -21,6 +21,8 @@ export interface WorkerOptions {
   maxBatches?: number;
   /** Stop claiming new batches after this many ms (cron time budget). */
   timeBudgetMs?: number;
+  /** When true, run bounded retention purges after event processing. */
+  retentionApply?: boolean;
   log?: (msg: string) => void;
 }
 
@@ -52,6 +54,57 @@ interface CreatedAlert {
 }
 
 const SEVERITY_RANK: Record<string, number> = { info: 0, warning: 1, critical: 2 };
+
+// Resolve alert email recipients: org members filtered by their per-user
+// preferences, falling back to CAUTIO_ALERT_EMAIL_TO when member lookup is
+// unavailable. Capped to bound send cost.
+async function emailRecipients(
+  client: Client,
+  alert: { org_id: string; project_id: string; severity: string },
+  supabaseUrl: string,
+  serviceKey: string,
+): Promise<string[]> {
+  const rank = SEVERITY_RANK[alert.severity] ?? 0;
+  try {
+    const members = await client.rest<{ user_id: string }[]>(
+      `org_members?org_id=eq.${alert.org_id}&select=user_id`,
+    );
+    const userIds = (members ?? []).map((m) => m.user_id);
+    if (userIds.length === 0) return [];
+
+    const prefs = await client.rest<
+      { user_id: string; email_enabled: boolean; min_severity: string }[]
+    >(
+      `user_notification_preferences?project_id=eq.${alert.project_id}` +
+        `&select=user_id,email_enabled,min_severity`,
+    );
+    const prefByUser = new Map((prefs ?? []).map((p) => [p.user_id, p]));
+    const eligible = new Set(
+      userIds.filter((id) => {
+        const p = prefByUser.get(id);
+        if (p && !p.email_enabled) return false;
+        const minRank = SEVERITY_RANK[p?.min_severity ?? "warning"] ?? 1;
+        return rank >= minRank;
+      }),
+    );
+    if (eligible.size === 0) return [];
+
+    // Member emails live in auth.users — fetch via the admin API (service
+    // key only, server-side). One paginated call covers beta scale.
+    const res = await fetch(`${supabaseUrl}/auth/v1/admin/users?per_page=1000`, {
+      headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { users?: { id: string; email?: string }[] };
+    return (data.users ?? [])
+      .filter((u) => eligible.has(u.id) && u.email)
+      .map((u) => u.email!)
+      .slice(0, 20);
+  } catch {
+    return [];
+  }
+}
+
 
 function headers(serviceKey: string) {
   return {
@@ -284,6 +337,8 @@ async function processNotifications(
   client: Client,
   alerts: CreatedAlert[],
   stats: WorkerStats,
+  supabaseUrl: string,
+  serviceKey: string,
 ): Promise<void> {
   // 1. Enqueue: for each alert, matching enabled webhooks + email pref.
   for (const alert of alerts) {
@@ -361,7 +416,7 @@ async function processNotifications(
           result = await deliverWebhook(hook, alert);
         }
       } else if (d.channel === "email") {
-        result = await deliverEmail(client, d.alert_id);
+        result = await deliverEmail(client, d.alert_id, supabaseUrl, serviceKey);
       } else {
         result = { ok: false, error: "unknown_channel" };
       }
@@ -385,6 +440,8 @@ async function processNotifications(
 async function deliverEmail(
   client: Client,
   alertId: string | null,
+  supabaseUrl: string,
+  serviceKey: string,
 ): Promise<{ ok: boolean; code?: number; error?: string }> {
   const smtpUrl = process.env.CAUTIO_SMTP_URL;
   const from = process.env.CAUTIO_EMAIL_FROM;
@@ -393,26 +450,37 @@ async function deliverEmail(
   }
   if (!alertId) return { ok: false, error: "no_alert" };
   const alerts = await client.rest<CreatedAlert[]>(
-    `alerts?id=eq.${alertId}&select=id,project_id,severity,title,message`,
+    `alerts?id=eq.${alertId}&select=id,org_id,project_id,severity,title,message`,
   );
   const alert = alerts?.[0];
   if (!alert) return { ok: false, error: "alert_missing" };
-  // Member emails are not stored; send to the project org's members via
-  // auth admin is out of scope — use CAUTIO_ALERT_EMAIL_TO as the ops
-  // destination until per-user preferences exist.
-  const to = process.env.CAUTIO_ALERT_EMAIL_TO;
-  if (!to) return { ok: false, error: "no_recipient_configured" };
-  try {
-    await sendSmtpMail(smtpUrl, {
-      from,
-      to,
-      subject: `[Cautio] ${alert.severity}: ${alert.title}`,
-      text: `${alert.message}\n\nAlert ${alert.id} (project ${alert.project_id})`,
-    });
-    return { ok: true };
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message.slice(0, 200) : "smtp_failed" };
+
+  // Recipients: org members honoring per-user prefs; ops fallback.
+  let recipients = await emailRecipients(client, alert, supabaseUrl, serviceKey);
+  if (recipients.length === 0) {
+    const ops = process.env.CAUTIO_ALERT_EMAIL_TO;
+    if (ops) recipients = [ops];
   }
+  if (recipients.length === 0) return { ok: false, error: "no_recipients" };
+
+  let sent = 0;
+  let lastErr = "";
+  for (const to of recipients) {
+    try {
+      await sendSmtpMail(smtpUrl, {
+        from,
+        to,
+        subject: `[Cautio] ${alert.severity}: ${alert.title}`,
+        text: `${alert.message}\n\nAlert ${alert.id} (project ${alert.project_id})`,
+      });
+      sent += 1;
+    } catch (e) {
+      lastErr = e instanceof Error ? e.message.slice(0, 200) : "smtp_failed";
+    }
+  }
+  return sent > 0
+    ? { ok: true }
+    : { ok: false, error: lastErr || "smtp_failed" };
 }
 
 // --- Main loop -------------------------------------------------------------
@@ -487,7 +555,26 @@ export async function runWorker(opts: WorkerOptions): Promise<WorkerStats> {
     }
 
     // Notifications: enqueue for new alerts, then drain pending deliveries.
-    await processNotifications(client, createdAlerts, stats);
+    await processNotifications(client, createdAlerts, stats, opts.supabaseUrl, opts.serviceKey);
+
+    // Retention: bounded purges per project. Only runs when explicitly
+    // enabled (CAUTIO_RETENTION_APPLY=true) — destructive, so opt-in.
+    if (opts.retentionApply) {
+      try {
+        const projects = await client.rest<{ id: string; name: string }[]>(
+          "projects?select=id,name&limit=500",
+        );
+        for (const p of projects ?? []) {
+          const r = await client.rpc<{ affected: number }>(
+            "purge_project_events",
+            { p_project_id: p.id, p_dry_run: false, p_limit: 500 },
+          );
+          if (r.affected > 0) log(`retention: ${p.name} purged ${r.affected}`);
+        }
+      } catch (e) {
+        log(`retention failed: ${e instanceof Error ? e.message : e}`);
+      }
+    }
   } catch (e) {
     stats.error = e instanceof Error ? e.message.slice(0, 500) : "worker_error";
   } finally {

@@ -7,6 +7,7 @@ import {
   serviceKey,
   signIn,
   SUPABASE_URL,
+  PUBLISHABLE_KEY,
   uniqueEmail,
 } from "./helpers";
 
@@ -153,5 +154,38 @@ describe("event processing + rate limit (remote dev)", () => {
     });
     const again = (await reclaim.json()) as { project_id: string }[];
     expect(again.filter((e) => e.project_id === projectId)).toHaveLength(0);
+  });
+});
+
+describe("phase 7 hardening", () => {
+  it("occurred_at is clamped to sane bounds", async () => {
+    const u = await makeUser("clamp");
+    const projectId = (await rpc("create_project", { p_name: "Clamp", p_environment: "development" }, u.jwt)).data as string;
+    const key = ((await rpc("create_api_key", { p_project_id: projectId, p_name: "k", p_scopes: ["ingest"] }, u.jwt)).data as { prefix: string; secret: string });
+    const ing = await rpc("ingest_event", {
+      p_prefix: key.prefix, p_secret: key.secret, p_type: "t.clamp", p_severity: "info",
+      p_occurred_at: "1990-01-01T00:00:00Z",
+    });
+    expect(typeof ing.data).toBe("string");
+    const rows = (await rest(`security_events?id=eq.${ing.data}&select=occurred_at`, { jwt: u.jwt })).data as { occurred_at: string }[];
+    const age = Date.now() - new Date(rows[0]!.occurred_at).getTime();
+    expect(age).toBeLessThan(401 * 86400_000);
+    expect(age).toBeGreaterThan(0);
+  });
+
+  it("public_status is anon-callable and returns only aggregates", async () => {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/public_status`, {
+      method: "POST",
+      headers: { apikey: PUBLISHABLE_KEY, Authorization: `Bearer ${PUBLISHABLE_KEY}`, "Content-Type": "application/json" },
+      body: "{}",
+    });
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as Record<string, unknown>;
+    expect(data).toHaveProperty("worker_last_status");
+    expect(data).toHaveProperty("ingest_pending");
+    // No sensitive fields.
+    const keys = Object.keys(data);
+    expect(keys).not.toContain("service_key");
+    expect(keys.some((k) => /secret|payload|email/i.test(k))).toBe(false);
   });
 });

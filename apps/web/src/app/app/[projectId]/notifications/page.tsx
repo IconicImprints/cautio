@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { NotificationsManager } from "./NotificationsManager";
 import {
+  getMyNotificationPref,
   getProjectSettings,
   listDeliveries,
   listNotificationPrefs,
@@ -33,11 +34,12 @@ export default async function NotificationsPage({
     .maybeSingle();
   if (!project) notFound();
 
-  const [webhooks, prefs, settings, deliveries] = await Promise.all([
+  const [webhooks, prefs, settings, deliveries, myPrefs] = await Promise.all([
     listWebhooks(project.id),
     listNotificationPrefs(project.id),
     getProjectSettings(project.id),
     listDeliveries(project.id),
+    getMyNotificationPref(project.id),
   ]);
 
   return (
@@ -53,6 +55,7 @@ export default async function NotificationsPage({
           prefs={prefs}
           settings={settings}
           deliveries={deliveries}
+          myPrefs={myPrefs}
         />
       </div>
     </div>
