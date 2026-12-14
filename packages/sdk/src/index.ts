@@ -57,7 +57,7 @@ export class CautioError extends Error {
 const API_KEY_PATTERN = /^cau_[A-Za-z0-9_-]{43}$/;
 // Canonical production origin (matches SITE_URL). Override with baseUrl for
 // previews/local development.
-const DEFAULT_BASE = "https://cautio.dev";
+const DEFAULT_BASE = "https://cautio-web.vercel.app";
 const SEVERITIES = new Set(["info", "warning", "critical"]);
 
 function sha256Hex(s: string): string {

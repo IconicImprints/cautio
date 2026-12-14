@@ -151,7 +151,7 @@ function AppShellPreview() {
         accountMenu={
           <Badge tone="neutral">
             <SeverityDot tone="info" />
-            example@cautio.dev
+            user@example.com
           </Badge>
         }
       >
@@ -296,7 +296,7 @@ export function Showcase() {
 
         <Section title="Code block">
           <div className="max-w-2xl">
-            <CodeBlock code={"curl -X POST https://api.cautio.dev/v1/events \\\n  -H 'Authorization: Bearer ct_sec_…' \\\n  -d '{\"type\":\"auth.login_failed\"}'"} />
+            <CodeBlock code={"curl -X POST https://cautio-web.vercel.app/v1/events \\\n  -H 'Authorization: Bearer ct_sec_…' \\\n  -d '{\"type\":\"auth.login_failed\"}'"} />
           </div>
         </Section>
 

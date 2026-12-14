@@ -32,7 +32,7 @@ await cautio.events.ingest({
 | Option | Default | Notes |
 |---|---|---|
 | `apiKey` | — | Required. `cau_` + 43 base64url chars. |
-| `baseUrl` | `https://cautio.dev` | API origin. |
+| `baseUrl` | `https://cautio-web.vercel.app` | API origin. |
 | `timeoutMs` | `10000` | Per-request timeout. |
 | `maxRetries` | `2` | Retries only transport errors and 5xx — never 4xx. |
 | `signRequests` | `true` | HMAC-SHA256 request signing (`X-Cautio-Timestamp`, `X-Cautio-Signature`). |
