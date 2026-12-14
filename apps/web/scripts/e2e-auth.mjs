@@ -170,7 +170,10 @@ try {
     const content = await page.textContent("body");
     check("project name rendered", content?.includes("E2E Project"));
     check("environment badge rendered", /staging/i.test(content ?? ""));
-    check("honest status card", content?.includes("No events yet"));
+    check(
+      "honest status card",
+      content?.includes("0 of 4 steps complete"),
+    );
     check("no fake metrics", !/\d+ events|\d+ requests/i.test(content ?? ""));
     await shot(page, "project-1280");
 
