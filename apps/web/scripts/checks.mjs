@@ -107,7 +107,7 @@ const check = (name, ok, extra = "") => {
   await page.locator('[role="tab"]').first().focus();
   await page.keyboard.press("ArrowRight");
   const sdkSelected = await page
-    .locator('#tab-sdk')
+    .locator('#cmd-tab-sdk')
     .getAttribute("aria-selected");
   check("keyboard: tab arrow nav", sdkSelected === "true");
 

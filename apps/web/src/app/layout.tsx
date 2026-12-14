@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
 import { site } from "@/content/site";
+import { siteServer } from "@/content/site.server";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  metadataBase: new URL(site.url),
+  metadataBase: new URL(siteServer.url),
   title: {
     default: "Cautio: Security monitoring and moderation for developers",
     template: "%s — Cautio",
@@ -14,7 +15,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/" },
   openGraph: {
     type: "website",
-    url: site.url,
+    url: siteServer.url,
     siteName: "Cautio",
     title: "Cautio: Security monitoring and moderation for developers",
     description: site.description,
@@ -24,7 +25,7 @@ export const metadata: Metadata = {
     title: "Cautio: Security monitoring and moderation for developers",
     description: site.description,
   },
-  robots: site.indexable
+  robots: siteServer.indexable
     ? { index: true, follow: true }
     : { index: false, follow: false },
 };

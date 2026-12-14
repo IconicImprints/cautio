@@ -2,9 +2,6 @@ export const site = {
   name: "Cautio",
   description:
     "Cautio collects the auth and security events your server sends, flags repeated failed logins, and lets you ban users. Your app checks one endpoint to enforce it.",
-  // Canonical origin. Override with SITE_URL at deploy time.
-  url: process.env.SITE_URL ?? "https://cautio.dev",
-  indexable: process.env.SITE_INDEXABLE === "true",
   githubUrl: "https://github.com/IconicImprints/cautio",
 } as const;
 

@@ -1,8 +1,8 @@
 import type { MetadataRoute } from "next";
-import { site } from "@/content/site";
+import { siteServer } from "@/content/site.server";
 
 export default function robots(): MetadataRoute.Robots {
-  if (!site.indexable) {
+  if (!siteServer.indexable) {
     return {
       rules: { userAgent: "*", disallow: "/" },
     };

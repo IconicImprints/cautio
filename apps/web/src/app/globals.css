@@ -145,3 +145,31 @@ body {
     transition: none;
   }
 }
+
+/* Skeleton shimmer (respects reduced motion) */
+@keyframes skeleton-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.skeleton {
+  background: var(--color-raised);
+  animation: skeleton-pulse 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}
+
+/* Dense app UI base (used inside AppShell) */
+.app-ui {
+  font-size: 14px;
+  line-height: 1.5;
+}

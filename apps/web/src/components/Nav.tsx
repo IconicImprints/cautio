@@ -39,6 +39,7 @@ export function Nav() {
         if (focusables.length === 0) return;
         const firstEl = focusables[0];
         const lastEl = focusables[focusables.length - 1];
+        if (!firstEl || !lastEl) return;
         if (e.shiftKey && document.activeElement === firstEl) {
           e.preventDefault();
           lastEl.focus();
