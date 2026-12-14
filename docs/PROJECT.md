@@ -95,3 +95,71 @@ MIT.
   error/not-found pages, Prettier/EditorConfig, Vitest + RTL, CI workflow,
   dependabot, PR template, `.nvmrc` (Node 24). `tsconfig` has `strict` +
   `noUncheckedIndexedAccess`.
+
+## Phase 3 decisions (auth, onboarding, tenancy)
+
+- Supabase project `cautio`, ref `hprfmtcrnglqwluhkebf`, region `ap-south-1`,
+  org NexusLabs. Linked via `supabase link`; migrations in
+  `supabase/migrations/` are never edited after being applied.
+- Auth config lives in `supabase/config.toml` and is pushed with
+  `supabase config push`: site_url `https://cautio-web.vercel.app`,
+  redirect allowlist (localhost + production + team `*.vercel.app`
+  previews), email confirmations required, double_confirm_changes,
+  secure_password_change, anonymous sign-ins off, no OAuth, min password
+  length 10 with letters+digits, email max_frequency 60s, OTP 3600s,
+  refresh rotation on, JWT 3600s.
+- Custom confirmation/recovery email templates exist in
+  `supabase/templates/` but are NOT yet declared in config.toml: the free
+  tier rejects template pushes with the default email provider. They are
+  wired up once custom SMTP is configured (required before launch, Phase
+  10). Until then Supabase default emails are used.
+- The app uses ONLY the publishable key (`NEXT_PUBLIC_SUPABASE_*`). No
+  service-role/secret key exists in the repo, Vercel env, or app code.
+  Static tests fail on `service_role`, `sb_secret`, `SUPABASE_SERVICE`
+  under `src/` and on any `getSession(` call (authorization uses
+  `auth.getUser()` only). No browser-side Supabase client — all auth goes
+  through server actions and `src/proxy.ts`.
+- Tenancy: `organizations`, `org_members`, `projects`, `audit_logs` in
+  `public`, all with ENABLE + FORCE RLS. Clients get SELECT only;
+  all writes go through security-definer RPCs (`is_org_member`,
+  `create_project`). Default privileges in `public` are altered so future
+  tables/functions do NOT inherit broad anon/authenticated grants — every
+  new table must get explicit grants + RLS.
+- `create_project` never accepts an org id (cannot target another
+  tenant), serializes per-user via advisory lock, requires
+  `email_confirmed_at`, caps at 5 projects/org, enforces case-insensitive
+  unique project names, and writes `workspace.created`/`project.created`
+  audit rows.
+- Email links carry `token_hash` + `type` to `/auth/confirm`; the GET only
+  renders a Confirm button (email scanners prefetch links) and the POST
+  server action runs `verifyOtp`. `Referrer-Policy: no-referrer` on
+  `/auth/*`.
+- `src/lib/auth/safe-redirect.ts` allowlists `next` targets to
+  `/app`, `/onboarding`, `/reset-password` same-origin paths.
+- `src/proxy.ts` (Next 16 proxy, renamed middleware) refreshes the
+  Supabase session and gates `/app/**`, `/onboarding`, auth pages;
+  auth/app responses get `Cache-Control: private, no-store` +
+  `X-Robots-Tag: noindex`. `/design` gate preserved.
+- Auth/onboarding/app pages use `export const instant = false` (they read
+  cookies/searchParams at request time under Cache Components).
+- Vercel function region `bom1` via `apps/web/vercel.json`.
+- RLS/DB suite: `npm run test:rls` (vitest.rls.config.ts) — Docker
+  unavailable, so it targets the linked dev project. The service key is
+  fetched at runtime into memory only; test users are `rlstest+…@` and
+  deleted in `afterAll`. Catalog checks run via `supabase db query
+  --linked`.
+- E2E: `node scripts/e2e-auth.mjs` against `next start` + system Chrome
+  (`channel: "chrome"`; bundled Chromium is blocked by Device Guard).
+  Covers signup/verify/onboard, neutral enumeration surfaces, reset +
+  scope:'others' sign-out, open redirects, route protection, tenant 404
+  parity, double-submit, no-JS forms, axe, headers, screenshots.
+
+## Risks / launch blockers (carried forward)
+
+- Supabase built-in SMTP rate limits are tight; custom SMTP is REQUIRED
+  before public launch (Phase 10) — also unlocks the custom email
+  templates in `supabase/templates/`.
+- Free-tier Supabase projects pause after inactivity.
+- No captcha in V1 (postponed).
+- Vercel Authentication on preview URLs may interfere with emailed links
+  on preview deployments; production alias is unaffected.
