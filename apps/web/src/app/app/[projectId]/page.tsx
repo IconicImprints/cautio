@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { FeedbackForm } from "./FeedbackForm";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { uuidSchema } from "@/lib/auth/schemas";
 
@@ -37,7 +37,7 @@ export default async function ProjectPage({
   if (!project) notFound();
 
   const base = `/app/${project.id}`;
-  const [events, keys, alerts] = await Promise.all([
+  const [events, keys, rules, alerts, allAlerts] = await Promise.all([
     supabase
       .from("security_events")
       .select("id", { count: "exact", head: true })
@@ -48,10 +48,19 @@ export default async function ProjectPage({
       .eq("project_id", project.id)
       .is("revoked_at", null),
     supabase
+      .from("detection_rules")
+      .select("id", { count: "exact", head: true })
+      .eq("project_id", project.id)
+      .eq("enabled", true),
+    supabase
       .from("alerts")
       .select("id", { count: "exact", head: true })
       .eq("project_id", project.id)
       .eq("status", "open"),
+    supabase
+      .from("alerts")
+      .select("id", { count: "exact", head: true })
+      .eq("project_id", project.id),
   ]);
 
   const created = new Date(project.created_at).toLocaleDateString("en-US", {
@@ -94,20 +103,82 @@ export default async function ProjectPage({
         ))}
       </div>
 
-      <div className="mt-8">
+      <div className="mt-8 grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card title="Getting started">
-          <div className="flex flex-col gap-3">
-            <p className="text-sm text-muted">
-              {project.last_event_at
-                ? "Events are flowing into this project."
-                : "No events yet. Create an API key and send your first security event to get started."}
-            </p>
-            <div>
-              <Button href={`${base}/keys`} variant="secondary" size="sm">
-                Manage API keys
-              </Button>
-            </div>
-          </div>
+          {(() => {
+            const steps = [
+              {
+                done: (keys.count ?? 0) > 0,
+                label: "Create an API key",
+                href: `${base}/keys`,
+                cta: "Open API keys",
+              },
+              {
+                done: (events.count ?? 0) > 0,
+                label: "Send your first security event",
+                href: `${base}/events`,
+                cta: "View events",
+              },
+              {
+                done: (rules.count ?? 0) > 0,
+                label: "Create a detection rule",
+                href: `${base}/rules`,
+                cta: "Open rules",
+              },
+              {
+                done: (allAlerts.count ?? 0) > 0,
+                label: "See your first alert",
+                href: `${base}/alerts`,
+                cta: "Open alerts",
+              },
+            ];
+            const doneCount = steps.filter((s) => s.done).length;
+            return (
+              <div className="flex flex-col gap-3">
+                <p className="text-sm text-muted">
+                  {doneCount === steps.length
+                    ? "Your pipeline is live — events are flowing and alerts are being generated."
+                    : `${doneCount} of ${steps.length} steps complete.`}
+                </p>
+                <ol className="flex flex-col gap-2">
+                  {steps.map((s) => (
+                    <li key={s.label} className="flex items-center gap-3 text-sm">
+                      <span
+                        aria-hidden="true"
+                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
+                          s.done
+                            ? "border-ok/50 bg-ok/10 text-ok"
+                            : "border-line text-muted"
+                        }`}
+                      >
+                        {s.done ? (
+                          <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
+                            <path d="M1.5 5.5 4 8 8.5 2.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                          </svg>
+                        ) : null}
+                      </span>
+                      <span className={s.done ? "text-muted line-through" : "text-fg"}>
+                        {s.label}
+                      </span>
+                      {!s.done && (
+                        <Link href={s.href} className="ml-auto text-[13px] text-accent hover:underline">
+                          {s.cta}
+                        </Link>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            );
+          })()}
+        </Card>
+
+        <Card title="Beta feedback">
+          <p className="mb-3 text-sm text-muted">
+            Found a bug, false positive or missing feature? Tell us — it shapes
+            what we build next.
+          </p>
+          <FeedbackForm projectId={project.id} />
         </Card>
       </div>
     </div>

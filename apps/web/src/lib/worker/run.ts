@@ -9,10 +9,10 @@ import {
   parseRuleConfig,
   type DetectionRuleLike,
   type SecurityEventLike,
-} from "../detection/evaluate";
-import { isAllowedWebhookUrl, isPublicIp } from "../notifications/webhook-url";
-import { signPayload } from "../api/signing";
-import { sendSmtpMail } from "../notifications/smtp";
+} from "../detection/evaluate.ts";
+import { isAllowedWebhookUrl, isPublicIp } from "../notifications/webhook-url.ts";
+import { signPayload } from "../api/signing.ts";
+import { sendSmtpMail } from "../notifications/smtp.ts";
 
 export interface WorkerOptions {
   supabaseUrl: string;
@@ -175,54 +175,104 @@ function makeClient(url: string, serviceKey: string) {
 
 type Client = ReturnType<typeof makeClient>;
 
+interface WindowRow {
+  id: string;
+  type: string;
+  occurred_at: string;
+  source: unknown;
+  payload: unknown;
+}
+
+// Prefetch window rows once per (rule, event-type) per project batch instead
+// of one REST query per event per rule — the main throughput bottleneck.
+// Rows span [earliest event − window, latest event]; per-event windows are
+// then filtered in memory. Capped at 20k rows per query.
+async function prefetchRuleRows(
+  client: Client,
+  projectId: string,
+  rules: DetectionRuleLike[],
+  events: EventRow[],
+): Promise<Map<string, WindowRow[]>> {
+  const out = new Map<string, WindowRow[]>();
+  const eventTypes = [...new Set(events.map((e) => e.type))];
+  for (const rule of rules) {
+    const cfg = parseRuleConfig(rule.type, rule.config);
+    if (!cfg.ok) continue;
+    const types = cfg.eventType ? [cfg.eventType] : eventTypes;
+    for (const t of types) {
+      const relevant = events.filter(
+        (e) => (cfg.eventType ? true : e.type === t),
+      );
+      if (relevant.length === 0) continue;
+      const times = relevant.map((e) => new Date(e.occurred_at).getTime());
+      const minT = new Date(Math.min(...times) - cfg.windowMinutes * 60_000);
+      const maxT = new Date(Math.max(...times));
+      const rows = await client.rest<WindowRow[]>(
+        `security_events?project_id=eq.${projectId}` +
+          `&type=eq.${encodeURIComponent(t)}` +
+          `&occurred_at=gte.${minT.toISOString()}` +
+          `&occurred_at=lte.${maxT.toISOString()}` +
+          `&select=id,type,occurred_at,source,payload&limit=20000`,
+      );
+      out.set(`${rule.id}|${t}`, rows ?? []);
+    }
+  }
+  return out;
+}
+
+function windowStats(
+  rows: WindowRow[],
+  event: EventRow,
+  windowMinutes: number,
+  field: string | null,
+): { typeCount: number; distinctCount: number } {
+  const t = new Date(event.occurred_at).getTime();
+  const lo = t - windowMinutes * 60_000;
+  const inWindow = rows.filter((r) => {
+    const rt = new Date(r.occurred_at).getTime();
+    return rt <= t && rt >= lo;
+  });
+  let distinctCount = 0;
+  if (field) {
+    const values = new Set<string>();
+    for (const r of inWindow) {
+      const fake: SecurityEventLike = {
+        id: event.id,
+        project_id: event.project_id,
+        type: event.type,
+        severity: event.severity,
+        occurred_at: event.occurred_at,
+        source: (r.source ?? {}) as Record<string, unknown>,
+        payload: (r.payload ?? {}) as Record<string, unknown>,
+      };
+      const v = extractField(fake, field);
+      if (v != null) values.add(v);
+    }
+    distinctCount = values.size;
+  }
+  return { typeCount: inWindow.length, distinctCount };
+}
+
 async function processEvent(
   client: Client,
   event: EventRow,
   rules: DetectionRuleLike[],
+  rowsByRule: Map<string, WindowRow[]>,
 ): Promise<CreatedAlert[]> {
   const created: CreatedAlert[] = [];
   for (const rule of rules) {
     const cfg = parseRuleConfig(rule.type, rule.config);
     if (!cfg.ok) continue;
-    const since = new Date(
-      new Date(event.occurred_at).getTime() - cfg.windowMinutes * 60_000,
-    ).toISOString();
-    const typeFilter = cfg.eventType ?? event.type;
-    const base =
-      `security_events?project_id=eq.${event.project_id}` +
-      `&type=eq.${encodeURIComponent(typeFilter)}` +
-      `&occurred_at=gte.${since}` +
-      `&occurred_at=lte.${encodeURIComponent(event.occurred_at)}` +
-      `&select=id,source,payload`;
+    const key = `${rule.id}|${cfg.eventType ?? event.type}`;
+    const rows = rowsByRule.get(key) ?? [];
+    const stats = windowStats(
+      rows,
+      event,
+      cfg.windowMinutes,
+      cfg.kind === "distinct_field_threshold" ? cfg.field! : null,
+    );
 
-    let typeCount = 0;
-    let distinctCount = 0;
-    if (cfg.kind === "event_threshold") {
-      const rows = await client.rest<{ id: string }[]>(`${base}&limit=10000`);
-      typeCount = rows.length;
-    } else {
-      const rows = await client.rest<{ id: string; source: unknown; payload: unknown }[]>(
-        `${base}&limit=10000`,
-      );
-      typeCount = rows.length;
-      const values = new Set<string>();
-      for (const r of rows) {
-        const fake: SecurityEventLike = {
-          id: event.id,
-          project_id: event.project_id,
-          type: event.type,
-          severity: event.severity,
-          occurred_at: event.occurred_at,
-          source: (r.source ?? {}) as Record<string, unknown>,
-          payload: (r.payload ?? {}) as Record<string, unknown>,
-        };
-        const v = extractField(fake, cfg.field!);
-        if (v != null) values.add(v);
-      }
-      distinctCount = values.size;
-    }
-
-    const match = evaluateRule(rule, event, { typeCount, distinctCount });
+    const match = evaluateRule(rule, event, stats);
     if (!match) continue;
     const alertId = await client.insertAlert({
       org_id: event.org_id,
@@ -522,33 +572,57 @@ export async function runWorker(opts: WorkerOptions): Promise<WorkerStats> {
         rulesByProject.set(r.project_id, list);
       }
 
+      // Collect per-event outcomes, then complete the whole batch in one
+      // RPC — this was the throughput bottleneck (one REST call per event).
+      // Window stats are prefetched once per (project, rule, type) per batch.
+      const results: { id: string; status: string; error?: string }[] = [];
+      const byProject = new Map<string, EventRow[]>();
+      for (const e of events) {
+        const list = byProject.get(e.project_id) ?? [];
+        list.push(e);
+        byProject.set(e.project_id, list);
+      }
+      const rowsCache = new Map<string, Map<string, WindowRow[]>>();
+      for (const [pid, evs] of byProject) {
+        rowsCache.set(
+          pid,
+          await prefetchRuleRows(client, pid, rulesByProject.get(pid) ?? [], evs),
+        );
+      }
       for (const event of events) {
         try {
           const alerts = await processEvent(
             client,
             event,
             rulesByProject.get(event.project_id) ?? [],
+            rowsCache.get(event.project_id) ?? new Map(),
           );
           createdAlerts.push(...alerts);
           stats.alerts += alerts.length;
-          await client.rpc("complete_event_processing", {
-            p_event_id: event.id,
-            p_status: "processed",
-          });
+          results.push({ id: event.id, status: "processed" });
           stats.processed += 1;
         } catch (e) {
           stats.failed += 1;
           const msg = e instanceof Error ? e.message.slice(0, 500) : "unknown";
+          results.push({ id: event.id, status: "failed", error: msg });
+          log(`event ${event.id} failed: ${msg}`);
+        }
+      }
+      try {
+        await client.rpc("complete_events_batch", { p_results: results });
+      } catch (e) {
+        // Fall back to per-event completion so nothing is lost.
+        log(`batch complete failed (${e instanceof Error ? e.message : e}); per-event fallback`);
+        for (const r of results) {
           try {
             await client.rpc("complete_event_processing", {
-              p_event_id: event.id,
-              p_status: "failed",
-              p_error: msg,
+              p_event_id: r.id,
+              p_status: r.status,
+              p_error: r.error,
             });
           } catch {
             /* stale-claim reclaim will retry */
           }
-          log(`event ${event.id} failed: ${msg}`);
         }
       }
       log(`batch ${stats.batches}: claimed ${events.length}, processed ${stats.processed}, alerts ${stats.alerts}`);

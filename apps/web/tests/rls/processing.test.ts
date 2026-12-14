@@ -189,3 +189,71 @@ describe("phase 7 hardening", () => {
     expect(keys.some((k) => /secret|payload|email/i.test(k))).toBe(false);
   });
 });
+
+describe("phase 8: batch completion + beta feedback", () => {
+  it("complete_events_batch is service-role only and matches single-event semantics", async () => {
+    const u = await makeUser("batch");
+    // Denied for authenticated users.
+    const denied = await rpc("complete_events_batch", { p_results: [] }, u.jwt);
+    expect(denied.status).toBeGreaterThanOrEqual(400);
+
+    const projectId = (await rpc("create_project", { p_name: "Batch", p_environment: "development" }, u.jwt)).data as string;
+    const key = ((await rpc("create_api_key", { p_project_id: projectId, p_name: "k", p_scopes: ["ingest"] }, u.jwt)).data as { prefix: string; secret: string });
+    const ids: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      ids.push((await rpc("ingest_event", { p_prefix: key.prefix, p_secret: key.secret, p_type: "t.batch", p_severity: "info" })).data as string);
+    }
+    await fetch(`${SUPABASE_URL}/rest/v1/rpc/claim_security_events`, {
+      method: "POST", headers: svcHeaders(), body: JSON.stringify({ p_limit: 50 }),
+    });
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/complete_events_batch`, {
+      method: "POST", headers: svcHeaders(),
+      body: JSON.stringify({
+        p_results: [
+          { id: ids[0], status: "processed" },
+          { id: ids[1], status: "failed", error: "boom" },
+        ],
+      }),
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toBe(2);
+    const rows = (await rest(`security_events?id=in.(${ids.join(",")})&select=id,status,claimed_at,processed_at`, { jwt: u.jwt })).data as {
+      status: string; claimed_at: string | null; processed_at: string | null;
+    }[];
+    expect(rows.find((r) => r.status === "processed")?.processed_at).toBeTruthy();
+    const failed = rows.find((r) => r.status === "failed");
+    expect(failed?.claimed_at).toBeNull();
+    expect(failed?.processed_at).toBeTruthy();
+  });
+
+  it("submit_beta_feedback enforces auth, kind and project tenancy", async () => {
+    const u = await makeUser("fb");
+    const other = await makeUser("fbother");
+    const projectId = (await rpc("create_project", { p_name: "Fb", p_environment: "development" }, u.jwt)).data as string;
+
+    const ok = await rpc("submit_beta_feedback", {
+      p_kind: "bug", p_message: "the thing broke", p_project_id: projectId, p_page: "/app/x",
+    }, u.jwt);
+    expect(ok.status).toBe(200);
+    expect(typeof ok.data).toBe("string");
+
+    const badKind = await rpc("submit_beta_feedback", { p_kind: "rant", p_message: "hi" }, u.jwt);
+    expect(badKind.status).toBeGreaterThanOrEqual(400);
+
+    // Cannot attach feedback to another user's project.
+    const foreign = await rpc("submit_beta_feedback", {
+      p_kind: "bug", p_message: "not mine", p_project_id: projectId,
+    }, other.jwt);
+    expect(foreign.status).toBeGreaterThanOrEqual(400);
+
+    // Anon cannot call it.
+    const anon = await rpc("submit_beta_feedback", { p_kind: "bug", p_message: "hi" });
+    expect(anon.status).toBeGreaterThanOrEqual(400);
+
+    // Member can read own org's feedback; other user cannot.
+    const mine = await rest("beta_feedback?select=id", { jwt: u.jwt });
+    expect(Array.isArray(mine.data) && (mine.data as unknown[]).length).toBeGreaterThan(0);
+    const theirs = await rest("beta_feedback?select=id", { jwt: other.jwt });
+    expect(theirs.data === "" || (theirs.data as unknown[]).length === 0).toBe(true);
+  });
+});
