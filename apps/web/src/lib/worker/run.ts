@@ -218,7 +218,9 @@ async function prefetchRuleRows(
       if (relevant.length === 0) continue;
       const times = relevant.map((e) => new Date(e.occurred_at).getTime());
       const minT = new Date(Math.min(...times) - cfg.windowMinutes * 60_000);
-      const maxT = new Date(Math.max(...times));
+      // +1ms: toISOString() truncates to ms while timestamptz stores µs —
+      // without the pad the newest event's own row is excluded by lte.
+      const maxT = new Date(Math.max(...times) + 1);
       const rows = await client.rest<WindowRow[]>(
         `security_events?project_id=eq.${projectId}` +
           `&type=eq.${encodeURIComponent(t)}` +
