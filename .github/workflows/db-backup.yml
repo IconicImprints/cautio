@@ -1,0 +1,144 @@
+# Daily encrypted database backup for the production Supabase project.
+#
+# Runs pg_dump inside a postgres:17 container (no local toolchain needed),
+# encrypts with AES-256 (openssl, PBKDF2), verifies by decrypting and
+# listing the archive TOC, then commits the .enc file to the orphan branch
+# `backup-store` in this repo — private, durable, outside Supabase.
+#
+# Retention: daily 30d / weekly 12 / monthly 12 (backup-retention.mjs).
+#
+# Required repository secrets:
+#   SUPABASE_DB_URL        - postgresql://cautio_backup.<ref>:<pw>@<pooler>/postgres
+#   BACKUP_ENCRYPTION_KEY  - passphrase for openssl enc (store in a password manager too)
+name: db-backup
+
+on:
+  schedule:
+    - cron: "0 2 * * *" # 02:00 UTC daily
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Freshness check (alert if no backup in 26h)
+        run: |
+          set -euo pipefail
+          git fetch origin backup-store --depth=1 || true
+          newest=$(git ls-tree -r --name-only FETCH_HEAD 2>/dev/null | grep -oE '(daily|weekly|monthly)-[0-9]{4}-[0-9]{2}-[0-9]{2}' | sort -r | head -1 || true)
+          if [ -z "$newest" ]; then
+            echo "No prior backups found (first run)."
+            exit 0
+          fi
+          newest_date=${newest##*-}
+          newest_full=$(echo "$newest" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          age_h=$(( ( $(date -u +%s) - $(date -u -d "$newest_full" +%s) ) / 3600 ))
+          echo "Newest backup: $newest_full (${age_h}h ago)"
+          if [ "$age_h" -gt 26 ]; then
+            echo "::error::No successful backup within 26 hours (last: $newest_full)"
+            exit 1
+          fi
+
+      - name: Dump database
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          docker run --rm -e DBURL="$SUPABASE_DB_URL" postgres:17-alpine \
+            sh -c 'pg_dump "$DBURL" --no-owner --no-privileges --format=custom -f /dev/stdout' \
+            > out/cautio.dump
+          test -s out/cautio.dump
+          echo "dump bytes: $(stat -c%s out/cautio.dump)"
+
+      - name: Encrypt
+        env:
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+        run: |
+          set -euo pipefail
+          stamp=$(date -u +%Y-%m-%d)
+          openssl enc -aes-256-cbc -pbkdf2 -salt \
+            -in out/cautio.dump -out "out/daily-${stamp}.dump.enc" \
+            -pass env:BACKUP_ENCRYPTION_KEY
+          rm -f out/cautio.dump
+          ls -l out/
+
+      - name: Verify archive (decrypt + TOC listing)
+        env:
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+        run: |
+          set -euo pipefail
+          f=$(ls out/*.dump.enc | head -1)
+          openssl enc -d -aes-256-cbc -pbkdf2 \
+            -in "$f" -out /tmp/verify.dump \
+            -pass env:BACKUP_ENCRYPTION_KEY
+          test -s /tmp/verify.dump
+          docker run --rm -i -v /tmp:/tmp postgres:17-alpine \
+            pg_restore -l /tmp/verify.dump > /tmp/toc.txt
+          lines=$(wc -l < /tmp/toc.txt)
+          echo "archive TOC entries: $lines"
+          test "$lines" -gt 100
+          rm -f /tmp/verify.dump /tmp/toc.txt
+
+      - name: Publish to backup-store branch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          f=$(ls out/*.dump.enc | head -1)
+          base=$(basename "$f" .dump.enc)
+          git config user.name "cautio-backup[bot]"
+          git config user.email "cautio-backup[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin backup-store >/dev/null 2>&1; then
+            git fetch --depth=1 origin backup-store
+            git checkout -B backup-store FETCH_HEAD
+          else
+            git checkout --orphan backup-store
+            git rm -rf . >/dev/null 2>&1 || true
+          fi
+          mkdir -p store && mv "$f" store/
+          # tier copies: Sundays -> weekly, 1st of month -> monthly
+          dow=$(date -u +%u); dom=$(date -u +%d); ym=$(date -u +%Y-%m)
+          wk=$(date -u +%G-W%V)
+          if [ "$dow" = "7" ]; then cp "store/$base.dump.enc" "store/weekly-${wk}.dump.enc"; fi
+          if [ "$dom" = "01" ]; then cp "store/$base.dump.enc" "store/monthly-${ym}.dump.enc"; fi
+          git show "$GITHUB_SHA:apps/web/scripts/backup-retention.mjs" > /tmp/backup-retention.mjs
+          node /tmp/backup-retention.mjs store || true
+          cat > store/backup-status.json <<EOF
+{"last_success_utc":"$(date -u +%FT%TZ)","file":"$base.dump.enc","size_bytes":$(stat -c%s "store/$base.dump.enc"),"verified":true,"retention":"daily-30d weekly-12 monthly-12"}
+EOF
+          git add -A store
+          git commit -m "backup $base" || echo "nothing to commit"
+          git push origin backup-store
+
+      - name: Summary
+        if: always()
+        run: |
+          echo "### Backup run" >> "$GITHUB_STEP_SUMMARY"
+          ls -l out/ 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
+          cat store/backup-status.json 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Notify on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh label create backup --color B60205 --description "Database backup alerts" 2>/dev/null || true
+          title="Database backup FAILED"
+          existing=$(gh issue list --label backup --state open --json number --jq '.[0].number' || true)
+          body="Scheduled backup failed. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\n\nCheck secrets SUPABASE_DB_URL / BACKUP_ENCRYPTION_KEY and Supabase availability."
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title "$title" --label backup --body "$body"
+          fi

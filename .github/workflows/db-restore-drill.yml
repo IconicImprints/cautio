@@ -1,0 +1,92 @@
+# Weekly restore drill: proves backups actually restore.
+#
+# Downloads the newest encrypted backup from the `backup-store` branch,
+# decrypts it, restores into a throwaway postgres:17 service container,
+# and verifies schema + row counts. Never touches production.
+name: db-restore-drill
+
+on:
+  schedule:
+    - cron: "0 4 * * 0" # Sundays 04:00 UTC
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  drill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: drill
+          POSTGRES_DB: cautio_drill
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch latest backup
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin backup-store
+          git checkout -B backup-store FETCH_HEAD
+          f=$(ls store/*.dump.enc 2>/dev/null | sort -r | head -1)
+          if [ -z "$f" ]; then echo "::error::No backups found on backup-store"; exit 1; fi
+          echo "RESTORE_FILE=$f" >> "$GITHUB_ENV"
+          echo "restoring: $f ($(stat -c%s "$f") bytes)"
+
+      - name: Decrypt
+        env:
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+        run: |
+          set -euo pipefail
+          openssl enc -d -aes-256-cbc -pbkdf2 \
+            -in "$RESTORE_FILE" -out /tmp/restore.dump \
+            -pass env:BACKUP_ENCRYPTION_KEY
+          test -s /tmp/restore.dump
+
+      - name: Restore into disposable Postgres
+        run: |
+          set -euo pipefail
+          docker run --rm --network host -v /tmp:/tmp \
+            -e PGPASSWORD=drill postgres:17-alpine \
+            pg_restore -h localhost -p 5432 -U postgres -d cautio_drill \
+              --no-owner --no-privileges /tmp/restore.dump
+
+      - name: Verify restored data
+        run: |
+          set -euo pipefail
+          docker run --rm --network host \
+            -e PGPASSWORD=drill postgres:17-alpine \
+            psql -h localhost -p 5432 -U postgres -d cautio_drill -Atc "
+              select 'tables_public='||count(*) from information_schema.tables where table_schema='public';
+              select 'tables_auth='||count(*) from information_schema.tables where table_schema='auth';
+              select 'security_events='||count(*) from public.security_events;
+              select 'projects='||count(*) from public.projects;
+              select 'users_auth='||count(*) from auth.users;" | tee /tmp/drill-verify.txt
+          grep -q "tables_public=[1-9]" /tmp/drill-verify.txt
+
+      - name: Summary
+        if: always()
+        run: |
+          echo "### Restore drill" >> "$GITHUB_STEP_SUMMARY"
+          cat "$GITHUB_ENV" >/dev/null
+          echo "File: ${RESTORE_FILE:-none}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Notify on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh label create backup --color B60205 --description "Database backup alerts" 2>/dev/null || true
+          title="Database restore drill FAILED"
+          existing=$(gh issue list --label backup --state open --json number --jq '.[0].number' || true)
+          body="Weekly restore verification failed — backups may be unusable. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          if [ -n "$existing" ]; then gh issue comment "$existing" --body "$body"; else gh issue create --title "$title" --label backup --body "$body"; fi
