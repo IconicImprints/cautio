@@ -85,11 +85,20 @@ project with synthetic accounts only.
   secrets `CAUTIO_WORKER_URL` and `CAUTIO_CRON_SECRET` (= Vercel `CRON_SECRET`).
   Not yet configured → events will not process on a schedule until set.
 
-## 8. Backups and recovery — BLOCKED (local) / CONFIGURATION REQUIRED
+## 8. Backups and recovery — VERIFIED (Phase 14)
 
-- Restore rehearsal could not run: `supabase db lint`/`db dump` require Docker,
-  not installed on this machine. Migration-replay recovery is the documented
-  path; Free tier has no point-in-time recovery.
+- Automated daily encrypted backups (`db-backup.yml`, 02:00 UTC): pg_dump via
+  read-only `cautio_backup` role → AES-256-CBC → verified by decrypt+TOC →
+  published to orphan `backup-store` branch. Retention 30d/12w/12m via
+  `backup-retention.mjs`.
+- Weekly restore drill (`db-restore-drill.yml`) restores the newest backup
+  into a disposable Postgres and verifies row counts — last run restored
+  15 public tables / 27 auth tables / 1394 events / 161 projects.
+- Failure alerting: workflow failure + >26h freshness check → `backup`-labeled
+  GitHub issue. Status: `store/backup-status.json`.
+- Runbooks: `docs/DISASTER-RECOVERY.md`, `docs/BACKUP-OPERATIONS.md`.
+- Remaining: RPO ≈ 24h (daily cadence; Supabase Pro PITR is the upgrade path);
+  backups share the GitHub org (encrypted, but same trust boundary).
 
 ## 9. Dependencies and vulnerabilities — VERIFIED
 
@@ -142,7 +151,8 @@ invisible); SDK tarball re-packed and re-installed into a clean consumer
   production unaffected; follow-up PR candidate.
 - SDK timeout throws `AbortError` rather than `CautioError`.
 - webhook.site 429s under repeated runs (external rate limit, not a defect).
-- Free-tier Supabase: no backups/PITR — biggest operational risk.
+- ~~Free-tier Supabase: no backups/PITR~~ — resolved in Phase 14: daily
+  encrypted backups + weekly restore drill (see §8). RPO remains ~24h.
 - GitHub Actions cron is best-effort (delays possible); worker is idempotent.
 
 ---
@@ -159,7 +169,8 @@ the Vercel/GitHub secrets, and follow the beta setup checklist.
 **B. Public developer launch — NOT YET.** Blocked on configuration, not code:
 Vercel is missing `SUPABASE_SERVICE_ROLE_KEY`/`CRON_SECRET`, GitHub secrets for
 the scheduler are unset, SMTP is unconfigured (email alerts silently degrade
-to failed deliveries), and there is no backup/PITR safety net on the Free tier.
+to failed deliveries). Backups now exist (Phase 14); remaining gaps are SMTP
+and SLA-grade scheduling.
 All are setup tasks, but they are mandatory for a public launch.
 
 **C. Production security monitoring for businesses — NO.** Not without backups,
