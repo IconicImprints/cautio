@@ -25,11 +25,27 @@ touch shared files (`package.json`, lockfile, workflows).
 ## Before each merge
 
 1. Confirm CI `check` is green on the PR head.
-2. Merge with a **merge commit** (not squash) to keep the stacked diffs
-   reviewable — or squash only if you accept that retargeted PRs will show
-   larger diffs.
+2. Merge with a **merge commit** (not squash). This is the recommended
+   strategy and resolves the squash-merge rule in `docs/PROJECT.md`:
+   every phase branch contains its ancestors' commits, so merge commits
+   keep each retargeted PR's diff limited to its own changes. Squash
+   merges would rewrite those commits on `main`, forcing a rebase of
+   every remaining phase branch after each merge and likely producing
+   conflicts. Adopting merge commits here requires explicit approval to
+   amend the PROJECT.md rule; otherwise squash + rebase each branch.
 3. After merging #N, edit PR #N+1's base to `main` if GitHub hasn't already,
    and confirm it still shows MERGEABLE/CLEAN.
+
+## Follow-up fix branches (phase-11 audit)
+
+Three small branches are based on the `phase-9-private-beta-readiness`
+tip and should merge after #15 (or be folded into the stack earlier):
+
+| Branch | Contents |
+|--------|----------|
+| `fix/html-hydration-warning` | `suppressHydrationWarning` + `data-scroll-behavior` on `<html>` |
+| `fix/restore-email-verification-guard` | migration restoring `create_project` email guard (repairs dev-DB drift from remote-only migration `20261214170000`, marked `reverted`) |
+| `fix/e2e-auth-status-card` | updates stale e2e assertion for the phase-8 checklist UI |
 
 ## Migration ordering
 

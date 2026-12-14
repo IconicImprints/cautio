@@ -4,11 +4,12 @@ import { Cautio, CautioError } from "../src/index";
 const KEY = `cau_${"a".repeat(43)}`;
 
 function mockFetch(status: number, body: unknown = {}) {
-  return vi.fn(async () =>
-    new Response(JSON.stringify(body), {
-      status,
-      headers: { "Content-Type": "application/json" },
-    }),
+  return vi.fn(
+    async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      }),
   );
 }
 
