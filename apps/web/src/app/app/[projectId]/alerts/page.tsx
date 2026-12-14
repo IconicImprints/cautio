@@ -32,10 +32,14 @@ function fmt(iso: string): string {
   });
 }
 
+const ALERT_PAGE_SIZE = 20;
+
 export default async function AlertsPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ projectId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { projectId } = await params;
   if (!uuidSchema.safeParse(projectId).success) notFound();
@@ -48,8 +52,38 @@ export default async function AlertsPage({
     .maybeSingle();
   if (!project) notFound();
 
-  const alerts = await listProjectAlerts(project.id);
+  const sp = await searchParams;
+  const rawPage = Array.isArray(sp.page) ? sp.page[0] : sp.page;
+  const page = Math.min(Math.max(parseInt(rawPage ?? "1", 10) || 1, 1), 10_000);
+  const statusFilter = Array.isArray(sp.status) ? sp.status[0] : sp.status;
+  const status = ["open", "acknowledged", "resolved"].includes(statusFilter ?? "")
+    ? (statusFilter as "open" | "acknowledged" | "resolved")
+    : undefined;
+
+  let query = supabase
+    .from("alerts")
+    .select(
+      "id,project_id,rule_id,event_id,severity,title,message,status,metadata,created_at,resolved_at",
+      { count: "exact" },
+    )
+    .eq("project_id", project.id)
+    .order("created_at", { ascending: false });
+  if (status) query = query.eq("status", status);
+  const { data: alertRows, count } = await query.range(
+    (page - 1) * ALERT_PAGE_SIZE,
+    page * ALERT_PAGE_SIZE - 1,
+  );
+  const alerts = (alertRows ?? []) as Awaited<ReturnType<typeof listProjectAlerts>>;
+  const total = count ?? 0;
+  const pages = Math.max(1, Math.ceil(total / ALERT_PAGE_SIZE));
   const base = `/app/${project.id}/alerts`;
+  const pageHref = (p: number) => {
+    const q = new URLSearchParams();
+    if (status) q.set("status", status);
+    if (p > 1) q.set("page", String(p));
+    const s = q.toString();
+    return s ? `${base}?${s}` : base;
+  };
 
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6">
@@ -59,6 +93,30 @@ export default async function AlertsPage({
       </p>
 
       <div className="mt-6">
+        <form method="get" action={base} className="mb-4 flex items-end gap-3">
+          <div>
+            <label htmlFor="status" className="text-[13px] text-muted">
+              Status
+            </label>
+            <select
+              id="status"
+              name="status"
+              defaultValue={status ?? ""}
+              className="mt-1.5 h-9 rounded-md border border-line bg-base px-3 text-sm text-fg"
+            >
+              <option value="">All</option>
+              <option value="open">Open</option>
+              <option value="acknowledged">Acknowledged</option>
+              <option value="resolved">Resolved</option>
+            </select>
+          </div>
+          <button
+            type="submit"
+            className="flex h-9 items-center rounded-full border border-line-strong px-4 text-sm text-fg hover:border-fg/50"
+          >
+            Filter
+          </button>
+        </form>
         {alerts.length === 0 ? (
           <EmptyState
             title="No alerts"
@@ -105,6 +163,26 @@ export default async function AlertsPage({
                 ))}
               </TBody>
             </Table>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-[13px] text-muted">
+                {total} alert{total === 1 ? "" : "s"}
+                {pages > 1 ? ` · page ${page} of ${pages}` : ""}
+              </p>
+              {pages > 1 && (
+                <nav aria-label="Alerts pagination" className="flex gap-2">
+                  {page > 1 && (
+                    <Link href={pageHref(page - 1)} className="flex h-8 items-center rounded-full border border-line-strong px-4 text-sm text-fg hover:border-fg/50">
+                      Previous
+                    </Link>
+                  )}
+                  {page < pages && (
+                    <Link href={pageHref(page + 1)} className="flex h-8 items-center rounded-full border border-line-strong px-4 text-sm text-fg hover:border-fg/50">
+                      Next
+                    </Link>
+                  )}
+                </nav>
+              )}
+            </div>
           </Card>
         )}
       </div>

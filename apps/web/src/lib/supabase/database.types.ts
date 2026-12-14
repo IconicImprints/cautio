@@ -348,15 +348,38 @@ export type Database = {
           },
         ]
       }
+      rate_limit_buckets: {
+        Row: {
+          bucket_key: string
+          hits: number
+          window_start: string
+        }
+        ComputedFields: never
+        Insert: {
+          bucket_key: string
+          hits?: number
+          window_start: string
+        }
+        Update: {
+          bucket_key?: string
+          hits?: number
+          window_start?: string
+        }
+        Relationships: []
+      }
       security_events: {
         Row: {
           api_key_id: string | null
+          attempts: number
+          claimed_at: string | null
           created_at: string
           dedupe_key: string | null
           id: string
+          last_error: string | null
           occurred_at: string
           org_id: string
           payload: NonNullable<Json>
+          processed_at: string | null
           project_id: string
           received_at: string
           severity: string
@@ -367,12 +390,16 @@ export type Database = {
         ComputedFields: never
         Insert: {
           api_key_id?: string | null
+          attempts?: number
+          claimed_at?: string | null
           created_at?: string
           dedupe_key?: string | null
           id?: string
+          last_error?: string | null
           occurred_at?: string
           org_id: string
           payload?: NonNullable<Json>
+          processed_at?: string | null
           project_id: string
           received_at?: string
           severity: string
@@ -382,12 +409,16 @@ export type Database = {
         }
         Update: {
           api_key_id?: string | null
+          attempts?: number
+          claimed_at?: string | null
           created_at?: string
           dedupe_key?: string | null
           id?: string
+          last_error?: string | null
           occurred_at?: string
           org_id?: string
           payload?: NonNullable<Json>
+          processed_at?: string | null
           project_id?: string
           received_at?: string
           severity?: string
@@ -425,6 +456,38 @@ export type Database = {
     }
     Functions: {
       api_key_scopes_valid: { Args: { p_scopes: string[] }; Returns: boolean }
+      claim_security_events: {
+        Args: { p_limit: number }
+        Returns: {
+          api_key_id: string | null
+          attempts: number
+          claimed_at: string | null
+          created_at: string
+          dedupe_key: string | null
+          id: string
+          last_error: string | null
+          occurred_at: string
+          org_id: string
+          payload: NonNullable<Json>
+          processed_at: string | null
+          project_id: string
+          received_at: string
+          severity: string
+          source: NonNullable<Json>
+          status: string
+          type: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "security_events"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      complete_event_processing: {
+        Args: { p_error?: string; p_event_id: string; p_status: string }
+        Returns: undefined
+      }
       create_api_key: {
         Args: {
           p_expires_at?: string
@@ -467,6 +530,10 @@ export type Database = {
         Returns: string
       }
       is_org_member: { Args: { p_org_id: string }; Returns: boolean }
+      rate_limit_hit: {
+        Args: { p_key: string; p_limit: number; p_window_seconds: number }
+        Returns: Json
+      }
       revoke_api_key: { Args: { p_key_id: string }; Returns: undefined }
       set_alert_status: {
         Args: { p_alert_id: string; p_status: string }

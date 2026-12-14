@@ -1,7 +1,21 @@
 {
   "name": "@cautio/sdk",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
-  "description": "Cautio SDK (not published yet; REST API is the V1 contract)",
-  "license": "MIT"
+  "description": "Cautio TypeScript SDK — send security events to POST /v1/events",
+  "license": "MIT",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5",
+    "vitest": "^3"
+  }
 }
