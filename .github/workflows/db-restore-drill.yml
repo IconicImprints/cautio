@@ -53,13 +53,31 @@ jobs:
             -pass env:BACKUP_ENCRYPTION_KEY
           test -s /tmp/restore.dump
 
+      - name: Prepare Supabase-compat roles/stubs
+        run: |
+          set -euo pipefail
+          docker run --rm --network host -e PGPASSWORD=drill postgres:17-alpine \
+            psql -h localhost -p 5432 -U postgres -d cautio_drill -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          create role service_role nologin;
+          create role supabase_auth_admin nologin;
+          create role supabase_storage_admin nologin;
+          create schema if not exists auth;
+          create or replace function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
+          SQL
+
       - name: Restore into disposable Postgres
         run: |
           set -euo pipefail
+          # pg_restore exits nonzero on ignorable object errors (e.g. schema
+          # auth already exists, extension version comments). Data verification
+          # in the next step is the real pass/fail signal.
           docker run --rm --network host -v /tmp:/tmp \
             -e PGPASSWORD=drill postgres:17-alpine \
             pg_restore -h localhost -p 5432 -U postgres -d cautio_drill \
-              --no-owner --no-privileges /tmp/restore.dump
+              --no-owner --no-privileges /tmp/restore.dump || \
+            echo "pg_restore reported object-level errors (continuing — verify step decides)"
 
       - name: Verify restored data
         run: |
@@ -73,6 +91,7 @@ jobs:
               select 'projects='||count(*) from public.projects;
               select 'users_auth='||count(*) from auth.users;" | tee /tmp/drill-verify.txt
           grep -q "tables_public=[1-9]" /tmp/drill-verify.txt
+          grep -q "users_auth=[1-9]" /tmp/drill-verify.txt
 
       - name: Summary
         if: always()
