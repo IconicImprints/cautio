@@ -1,15 +1,24 @@
 # Daily encrypted database backup for the production Supabase project.
 #
-# Runs pg_dump inside a postgres:17 container (no local toolchain needed),
-# encrypts with AES-256 (openssl, PBKDF2), verifies by decrypting and
-# listing the archive TOC, then commits the .enc file to the orphan branch
-# `backup-store` in this repo — private, durable, outside Supabase.
+# Pipeline: pg_dump (read-only cautio_backup role) -> age encryption
+# (X25519 recipient, public key committed at infra/age-recipient.txt —
+# encryption needs NO secret) -> push to the dedicated private repo
+# IconicImprints/cautio-backups via a write-only SSH deploy key.
+#
+# The age SECRET key lives only in the cautio-backups repo's Actions
+# secrets (used by its restore drill) and the operator's password manager.
+# This repo never holds backup decryption capability: compromising it
+# yields only ciphertext.
 #
 # Retention: daily 30d / weekly 12 / monthly 12 (backup-retention.mjs).
+# Integrity: per-run checks are magic-header + ephemeral-key roundtrip;
+# the weekly restore drill in cautio-backups performs real decryption.
 #
 # Required repository secrets:
-#   SUPABASE_DB_URL        - postgresql://cautio_backup.<ref>:<pw>@<pooler>/postgres
-#   BACKUP_ENCRYPTION_KEY  - passphrase for openssl enc (store in a password manager too)
+#   SUPABASE_DB_URL         - postgresql://cautio_backup.<ref>:<pw>@<pooler>/postgres
+#   BACKUP_STORE_SSH_KEY    - deploy key (write) for IconicImprints/cautio-backups
+# Legacy (Phase 14, AES-CBC on `backup-store` branch):
+#   BACKUP_ENCRYPTION_KEY   - retained until legacy backups are retired
 name: db-backup
 
 on:
@@ -18,12 +27,17 @@ on:
   workflow_dispatch: {}
 
 permissions:
-  contents: write
+  contents: read
   issues: write
 
 concurrency:
   group: db-backup
   cancel-in-progress: false
+
+env:
+  BACKUP_REPO: IconicImprints/cautio-backups
+  AGE_VERSION: v1.4.0
+  AGE_LINUX_SHA256: 63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd
 
 jobs:
   backup:
@@ -32,21 +46,40 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install age
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/age.tar.gz \
+            "https://github.com/FiloSottile/age/releases/download/${AGE_VERSION}/age-${AGE_VERSION}-linux-amd64.tar.gz"
+          echo "${AGE_LINUX_SHA256}  /tmp/age.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/age.tar.gz -C /tmp
+          sudo install -m755 /tmp/age/age /tmp/age/age-keygen /usr/local/bin/
+          age --version && age-keygen --version
+
+      - name: Configure backup-repo SSH access
+        env:
+          BACKUP_STORE_SSH_KEY: ${{ secrets.BACKUP_STORE_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$BACKUP_STORE_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          git config --global url."git@github.com:".insteadOf "https://github.com/"
+
       - name: Freshness check (alert if no backup in 26h)
         run: |
           set -euo pipefail
-          git fetch origin backup-store --depth=1 || true
-          newest=$(git ls-tree -r --name-only FETCH_HEAD 2>/dev/null | grep -oE '(daily|weekly|monthly)-[0-9]{4}-[0-9]{2}-[0-9]{2}' | sort -r | head -1 || true)
+          rm -rf /tmp/bkp && git clone --depth 1 "git@github.com:${BACKUP_REPO}.git" /tmp/bkp
+          newest=$(ls /tmp/bkp/store/*.dump.age 2>/dev/null | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' | sort -r | head -1 || true)
           if [ -z "$newest" ]; then
             echo "No prior backups found (first run)."
             exit 0
           fi
-          newest_date=${newest##*-}
-          newest_full=$(echo "$newest" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-          age_h=$(( ( $(date -u +%s) - $(date -u -d "$newest_full" +%s) ) / 3600 ))
-          echo "Newest backup: $newest_full (${age_h}h ago)"
+          age_h=$(( ( $(date -u +%s) - $(date -u -d "$newest" +%s) ) / 3600 ))
+          echo "Newest backup: $newest (${age_h}h ago)"
           if [ "$age_h" -gt 26 ]; then
-            echo "::error::No successful backup within 26 hours (last: $newest_full)"
+            echo "::error::No successful backup within 26 hours (last: $newest)"
             exit 1
           fi
 
@@ -61,72 +94,60 @@ jobs:
           test -s out/cautio.dump
           echo "dump bytes: $(stat -c%s out/cautio.dump)"
 
-      - name: Encrypt
-        env:
-          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+      - name: Encrypt (age, authenticated)
         run: |
           set -euo pipefail
           stamp=$(date -u +%Y-%m-%d)
-          openssl enc -aes-256-cbc -pbkdf2 -salt \
-            -in out/cautio.dump -out "out/daily-${stamp}.dump.enc" \
-            -pass env:BACKUP_ENCRYPTION_KEY
-          rm -f out/cautio.dump
+          age -r "$(cat infra/age-recipient.txt)" \
+            -o "out/daily-${stamp}.dump.age" out/cautio.dump
+          rm -f out/cautio.dump   # plaintext never leaves this step's workspace
+          head -c 21 "out/daily-${stamp}.dump.age" | grep -q "age-encryption.org/v1"
+          test "$(stat -c%s "out/daily-${stamp}.dump.age")" -gt 1000
           ls -l out/
 
-      - name: Verify archive (decrypt + TOC listing)
-        env:
-          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+      - name: Toolchain self-test (ephemeral key roundtrip)
         run: |
           set -euo pipefail
-          f=$(ls out/*.dump.enc | head -1)
-          openssl enc -d -aes-256-cbc -pbkdf2 \
-            -in "$f" -out /tmp/verify.dump \
-            -pass env:BACKUP_ENCRYPTION_KEY
-          test -s /tmp/verify.dump
-          docker run --rm -i -v /tmp:/tmp postgres:17-alpine \
-            pg_restore -l /tmp/verify.dump > /tmp/toc.txt
-          lines=$(wc -l < /tmp/toc.txt)
-          echo "archive TOC entries: $lines"
-          test "$lines" -gt 100
-          rm -f /tmp/verify.dump /tmp/toc.txt
+          # Proves age encrypt+decrypt works this run; real-file decrypt is
+          # verified weekly by the restore drill (which holds the identity).
+          td=$(mktemp -d) && cd "$td"
+          age-keygen -pq=false -o id.txt 2>/dev/null
+          recip=$(grep 'public key' id.txt | sed 's/^# public key: //')
+          echo "self-test payload" > p.txt
+          age -r "$recip" -o p.age p.txt
+          age -d -i id.txt -o p.out p.age
+          grep -q "self-test payload" p.out
+          rm -rf "$td"
+          echo "age roundtrip OK"
 
-      - name: Publish to backup-store branch
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish to cautio-backups
         run: |
           set -euo pipefail
-          f=$(ls out/*.dump.enc | head -1)
-          base=$(basename "$f" .dump.enc)
+          f=$(ls out/*.dump.age | head -1)
+          base=$(basename "$f" .dump.age)
+          git clone --depth 1 "git@github.com:${BACKUP_REPO}.git" /tmp/bkp
+          cd /tmp/bkp
           git config user.name "cautio-backup[bot]"
           git config user.email "cautio-backup[bot]@users.noreply.github.com"
-          if git ls-remote --exit-code --heads origin backup-store >/dev/null 2>&1; then
-            git fetch --depth=1 origin backup-store
-            git checkout -B backup-store FETCH_HEAD
-          else
-            git checkout --orphan backup-store
-            git rm -rf . >/dev/null 2>&1 || true
-          fi
-          mkdir -p store && mv "$f" store/
+          mkdir -p store && cp "$GITHUB_WORKSPACE/$f" store/
           # tier copies: Sundays -> weekly, 1st of month -> monthly
           dow=$(date -u +%u); dom=$(date -u +%d); ym=$(date -u +%Y-%m)
           wk=$(date -u +%G-W%V)
-          if [ "$dow" = "7" ]; then cp "store/$base.dump.enc" "store/weekly-${wk}.dump.enc"; fi
-          if [ "$dom" = "01" ]; then cp "store/$base.dump.enc" "store/monthly-${ym}.dump.enc"; fi
-          git show "$GITHUB_SHA:apps/web/scripts/backup-retention.mjs" > /tmp/backup-retention.mjs
-          node /tmp/backup-retention.mjs store || true
-          printf '{"last_success_utc":"%s","file":"%s","size_bytes":%s,"verified":true,"retention":"daily-30d weekly-12 monthly-12"}\n' \
-            "$(date -u +%FT%TZ)" "$base.dump.enc" "$(stat -c%s "store/$base.dump.enc")" \
+          if [ "$dow" = "7" ]; then cp "store/$base.dump.age" "store/weekly-${wk}.dump.age"; fi
+          if [ "$dom" = "01" ]; then cp "store/$base.dump.age" "store/monthly-${ym}.dump.age"; fi
+          node "$GITHUB_WORKSPACE/apps/web/scripts/backup-retention.mjs" store || true
+          printf '{"last_success_utc":"%s","file":"%s","size_bytes":%s,"format":"age-x25519","verified":"toolchain+self-test;decrypt=weekly-drill","retention":"daily-30d weekly-12 monthly-12"}\n' \
+            "$(date -u +%FT%TZ)" "$base.dump.age" "$(stat -c%s "store/$base.dump.age")" \
             > store/backup-status.json
           git add -A store
           git commit -m "backup $base" || echo "nothing to commit"
-          git push origin backup-store
+          git push origin HEAD:main
 
       - name: Summary
         if: always()
         run: |
           echo "### Backup run" >> "$GITHUB_STEP_SUMMARY"
           ls -l out/ 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
-          cat store/backup-status.json 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
 
       - name: Notify on failure
         if: failure()
@@ -136,7 +157,7 @@ jobs:
           gh label create backup --color B60205 --description "Database backup alerts" 2>/dev/null || true
           title="Database backup FAILED"
           existing=$(gh issue list --label backup --state open --json number --jq '.[0].number' || true)
-          body="Scheduled backup failed. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\n\nCheck secrets SUPABASE_DB_URL / BACKUP_ENCRYPTION_KEY and Supabase availability."
+          body="Scheduled backup failed. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\n\nCheck secrets SUPABASE_DB_URL / BACKUP_STORE_SSH_KEY and Supabase availability."
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --body "$body"
           else

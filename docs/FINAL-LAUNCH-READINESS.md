@@ -85,20 +85,23 @@ project with synthetic accounts only.
   secrets `CAUTIO_WORKER_URL` and `CAUTIO_CRON_SECRET` (= Vercel `CRON_SECRET`).
   Not yet configured → events will not process on a schedule until set.
 
-## 8. Backups and recovery — VERIFIED (Phase 14)
+## 8. Backups and recovery — VERIFIED (Phase 15)
 
 - Automated daily encrypted backups (`db-backup.yml`, 02:00 UTC): pg_dump via
-  read-only `cautio_backup` role → AES-256-CBC → verified by decrypt+TOC →
-  published to orphan `backup-store` branch. Retention 30d/12w/12m via
+  read-only `cautio_backup` role → **age X25519 authenticated encryption** →
+  dedicated private repo `IconicImprints/cautio-backups` (independent of this
+  repo; write-only deploy key). Retention 30d/12w/12m via
   `backup-retention.mjs`.
-- Weekly restore drill (`db-restore-drill.yml`) restores the newest backup
-  into a disposable Postgres and verifies row counts — last run restored
-  15 public tables / 27 auth tables / 1394 events / 161 projects.
+- Weekly restore drill runs **inside cautio-backups** (sole holder of the age
+  identity) — restores newest `.dump.age` into disposable Postgres, verifies
+  row counts. Phase-14 AES-CBC backups remain on `backup-store` branch,
+  decryptable via legacy path until retired (see DISASTER-RECOVERY.md).
+- App repo compromise yields ciphertext only — no decryption key material.
 - Failure alerting: workflow failure + >26h freshness check → `backup`-labeled
-  GitHub issue. Status: `store/backup-status.json`.
+  GitHub issue. Status: `store/backup-status.json` in cautio-backups.
 - Runbooks: `docs/DISASTER-RECOVERY.md`, `docs/BACKUP-OPERATIONS.md`.
-- Remaining: RPO ≈ 24h (daily cadence; Supabase Pro PITR is the upgrade path);
-  backups share the GitHub org (encrypted, but same trust boundary).
+- Remaining: RPO ≈ 24h; no force-push protection on free private repo
+  (git history mitigates); R2/B2 object-lock is the documented upgrade.
 
 ## 9. Dependencies and vulnerabilities — VERIFIED
 

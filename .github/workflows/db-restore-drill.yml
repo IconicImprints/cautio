@@ -1,9 +1,8 @@
-# Weekly restore drill: proves backups actually restore.
-#
-# Downloads the newest encrypted backup from the `backup-store` branch,
-# decrypts it, restores into a throwaway postgres:17 service container,
-# and verifies schema + row counts. Never touches production.
-name: db-restore-drill
+# LEGACY restore drill (Phase 14 backups): proves the old AES-256-CBC
+# backups on the `backup-store` branch still restore. Retained until the
+# legacy backups are retired — see docs/DISASTER-RECOVERY.md.
+# The CURRENT backup/restore path lives in IconicImprints/cautio-backups.
+name: db-restore-drill-legacy
 
 on:
   schedule:
