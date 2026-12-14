@@ -125,7 +125,7 @@ jobs:
           set -euo pipefail
           f=$(ls out/*.dump.age | head -1)
           base=$(basename "$f" .dump.age)
-          git clone --depth 1 "git@github.com:${BACKUP_REPO}.git" /tmp/bkp
+          rm -rf /tmp/bkp && git clone --depth 1 "git@github.com:${BACKUP_REPO}.git" /tmp/bkp
           cd /tmp/bkp
           git config user.name "cautio-backup[bot]"
           git config user.email "cautio-backup[bot]@users.noreply.github.com"
