@@ -1,0 +1,45 @@
+# Scheduled event-processing worker.
+#
+# Calls GET /api/internal/worker on the deployed app with the CRON_SECRET
+# bearer token. The worker is idempotent and concurrency-safe
+# (SKIP LOCKED claiming), so overlapping runs are harmless.
+#
+# Required repository secrets:
+#   CAUTIO_WORKER_URL  — e.g. https://<deployment>.vercel.app (no trailing slash)
+#   CAUTIO_CRON_SECRET — same value as the CRON_SECRET env var on Vercel
+#
+# GitHub cron is best-effort (may be delayed under load); the worker also
+# runs on demand via `node apps/web/scripts/process-events.ts`.
+name: event-worker
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  process-events:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Invoke worker
+        env:
+          WORKER_URL: ${{ secrets.CAUTIO_WORKER_URL }}
+          CRON_SECRET: ${{ secrets.CAUTIO_CRON_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ -z "${WORKER_URL:-}" ] || [ -z "${CRON_SECRET:-}" ]; then
+            echo "CAUTIO_WORKER_URL / CAUTIO_CRON_SECRET secrets not configured; skipping."
+            exit 0
+          fi
+          code=$(curl -sS -o /tmp/worker.json -w "%{http_code}" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            "${WORKER_URL%/}/api/internal/worker")
+          cat /tmp/worker.json
+          echo
+          if [ "$code" != "200" ]; then
+            echo "worker returned HTTP $code" >&2
+            exit 1
+          fi
