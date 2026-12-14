@@ -1,4 +1,4 @@
-import { createHash, createHmac } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 export type Severity = "info" | "warning" | "critical";
 
@@ -173,3 +173,32 @@ export class Cautio {
 }
 
 export { Cautio as default };
+
+// --- Webhook signature verification -----------------------------------------
+// Cautio signs webhook deliveries with HMAC-SHA256 over
+// "POST\n/webhook\n<unixSeconds>\n<sha256hex(rawBody)>" using the webhook's
+// signing secret (whsec_…). Headers sent: X-Cautio-Timestamp,
+// X-Cautio-Signature, X-Cautio-Event.
+
+
+export const WEBHOOK_TOLERANCE_SECONDS = 300;
+
+export function verifyWebhookSignature(opts: {
+  secret: string;
+  timestamp: string | number;
+  signature: string;
+  rawBody: string;
+  nowSeconds?: number;
+  toleranceSeconds?: number;
+}): boolean {
+  const ts = Number(opts.timestamp);
+  if (!Number.isInteger(ts) || ts <= 0) return false;
+  const now = opts.nowSeconds ?? Math.floor(Date.now() / 1000);
+  const tol = opts.toleranceSeconds ?? WEBHOOK_TOLERANCE_SECONDS;
+  if (Math.abs(now - ts) > tol) return false;
+  const canonical = `POST\n/webhook\n${ts}\n${sha256Hex(opts.rawBody)}`;
+  const expected = hmacHex(opts.secret, canonical);
+  const a = Buffer.from(expected, "utf8");
+  const b = Buffer.from(opts.signature, "utf8");
+  return a.length === b.length && timingSafeEqual(a, b);
+}

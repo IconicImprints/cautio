@@ -3,6 +3,7 @@
 import { useActionState, useState, useTransition } from "react";
 import {
   createWebhookAction,
+  setMyNotificationPrefAction,
   deleteWebhookAction,
   purgeEventsDryRunAction,
   rotateWebhookSecretAction,
@@ -48,12 +49,14 @@ export function NotificationsManager({
   prefs,
   settings,
   deliveries,
+  myPrefs,
 }: {
   projectId: string;
   webhooks: WebhookSummary[];
   prefs: NotificationPrefs;
   settings: ProjectSettings;
   deliveries: DeliverySummary[];
+  myPrefs: NotificationPrefs;
 }) {
   const toast = useToast();
   const [state, formAction, pending] = useActionState<WebhookResult, FormData>(
@@ -62,6 +65,10 @@ export function NotificationsManager({
   );
   const [prefsState, prefsAction, prefsPending] = useActionState(
     saveNotificationPrefsAction,
+    { status: "idle" },
+  );
+  const [myState, myAction, myPending] = useActionState(
+    setMyNotificationPrefAction,
     { status: "idle" },
   );
   const [deleting, setDeleting] = useState<WebhookSummary | null>(null);
@@ -239,6 +246,45 @@ export function NotificationsManager({
             retention script with explicit authorization.
           </p>
         </div>
+      </Card>
+
+      {/* Per-user preferences */}
+      <Card>
+        <h2 className="text-base font-medium text-fg">My email preferences</h2>
+        <p className="mt-1 text-sm text-muted">
+          Your personal alert emails for this project. Project-level settings
+          above act as the baseline; these override them for you only.
+        </p>
+        <form action={myAction} className="mt-4 grid gap-4 sm:grid-cols-2">
+          <input type="hidden" name="project_id" value={projectId} />
+          <label className="flex items-center gap-2 text-sm text-fg">
+            <input
+              type="checkbox"
+              name="email_enabled"
+              defaultChecked={myPrefs.email_enabled}
+              className="h-4 w-4"
+            />
+            Email me about alerts
+          </label>
+          <Field label="Minimum severity for me" htmlFor="my-min-sev">
+            <Select id="my-min-sev" name="min_severity" defaultValue={myPrefs.min_severity}>
+              <option value="info">info and above</option>
+              <option value="warning">warning and above</option>
+              <option value="critical">critical only</option>
+            </Select>
+          </Field>
+          <div className="flex items-center gap-3">
+            <Button type="submit" disabled={myPending}>
+              {myPending ? "Saving…" : "Save my preferences"}
+            </Button>
+            {myState.status === "success" && (
+              <span className="text-sm text-success">{myState.message}</span>
+            )}
+            {myState.status === "error" && (
+              <span className="text-sm text-critical">{myState.message}</span>
+            )}
+          </div>
+        </form>
       </Card>
 
       {/* Recent deliveries */}

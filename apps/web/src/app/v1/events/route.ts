@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { apiError, methodNotAllowed } from "@/lib/api/errors";
 import { ingestEventSchema } from "@/lib/api/events-schema";
 import { parseApiKey } from "@/lib/api/key-format";
@@ -28,25 +29,34 @@ export async function POST(request: Request) {
     return apiError(401, "unauthorized", "Invalid API key.");
   }
 
-  // Shared, persistent rate limit (atomic upsert in Postgres).
+  // Shared, persistent rate limit (atomic upsert in Postgres). Two buckets:
+  // a coarse per-prefix ceiling (bounds brute-force/DoS against one key
+  // prefix) and a per-secret bucket (an attacker who only knows the prefix
+  // cannot drain the legitimate key's allowance).
   const supabase = createSupabaseAnonClient();
-  const { data: rl, error: rlError } = await supabase.rpc("rate_limit_hit", {
-    p_key: `events:${key.prefix}`,
-    p_limit: RATE_LIMIT,
-    p_window_seconds: RATE_WINDOW_MS / 1000,
-  });
-  if (rlError) {
-    return apiError(500, "internal_error", "Ingestion failed.");
-  }
-  const limit = rl as { allowed: boolean; retry_after: number };
-  if (!limit.allowed) {
-    const res = apiError(
-      429,
-      "rate_limited",
-      "Too many requests. Retry later.",
-    );
-    res.headers.set("Retry-After", String(limit.retry_after));
-    return res;
+  const secretHash = createHash("sha256").update(key.secret).digest("hex").slice(0, 24);
+  for (const [bucket, limit] of [
+    [`events:prefix:${key.prefix}`, 600],
+    [`events:key:${key.prefix}:${secretHash}`, RATE_LIMIT],
+  ] as const) {
+    const { data: rl, error: rlError } = await supabase.rpc("rate_limit_hit", {
+      p_key: bucket,
+      p_limit: limit,
+      p_window_seconds: RATE_WINDOW_MS / 1000,
+    });
+    if (rlError) {
+      return apiError(500, "internal_error", "Ingestion failed.");
+    }
+    const r = rl as { allowed: boolean; retry_after: number };
+    if (!r.allowed) {
+      const res = apiError(
+        429,
+        "rate_limited",
+        "Too many requests. Retry later.",
+      );
+      res.headers.set("Retry-After", String(r.retry_after));
+      return res;
+    }
   }
 
   const rawBody = await request.text();

@@ -73,3 +73,15 @@ export async function getProjectSettings(
     .single();
   return { retention_days: data?.retention_days ?? 90 };
 }
+
+export async function getMyNotificationPref(
+  projectId: string,
+): Promise<NotificationPrefs> {
+  const supabase = await createSupabaseServerClient();
+  const { data } = await supabase
+    .from("user_notification_preferences")
+    .select("email_enabled,min_severity")
+    .eq("project_id", projectId)
+    .maybeSingle();
+  return data ?? { email_enabled: true, min_severity: "warning" };
+}

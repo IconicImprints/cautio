@@ -593,6 +593,49 @@ export type Database = {
           },
         ]
       }
+      user_notification_preferences: {
+        Row: {
+          email_enabled: boolean
+          min_severity: string
+          org_id: string
+          project_id: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          email_enabled?: boolean
+          min_severity?: string
+          org_id: string
+          project_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          email_enabled?: boolean
+          min_severity?: string
+          org_id?: string
+          project_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "user_notification_preferences_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "user_notification_preferences_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       webhooks: {
         Row: {
           created_at: string
@@ -773,6 +816,7 @@ export type Database = {
         Returns: string
       }
       is_org_member: { Args: { p_org_id: string }; Returns: boolean }
+      public_status: { Args: Record<PropertyKey, never>; Returns: Json }
       purge_project_events: {
         Args: { p_dry_run?: boolean; p_limit?: number; p_project_id: string }
         Returns: Json
@@ -797,6 +841,14 @@ export type Database = {
       }
       set_project_retention: {
         Args: { p_project_id: string; p_retention_days: number }
+        Returns: undefined
+      }
+      set_user_notification_pref: {
+        Args: {
+          p_email_enabled: boolean
+          p_min_severity: string
+          p_project_id: string
+        }
         Returns: undefined
       }
       update_detection_rule: {
