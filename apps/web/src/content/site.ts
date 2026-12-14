@@ -36,5 +36,6 @@ export const footerLinks = {
   ],
   social: [
     { label: "GitHub", href: site.githubUrl },
+    { label: "Discord", href: "https://discord.gg/EXCXuaXrnK" },
   ],
 } as const;
