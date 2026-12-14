@@ -15,9 +15,12 @@ the base branch is deleted, but verify the base before merging).
 | 4 | #11 | `phase-5b-detection-engine`  | `phase-5-dashboard`     | Detection evaluator, worker, rate limiting, SDK |
 | 5 | #12 | `phase-6-production-readiness` | `phase-5b-detection-engine` | Cron worker, webhooks, signing, retention, notifications UI |
 | 6 | #13 | `phase-7-beta-readiness`     | `phase-6-production-readiness` | Security fixes, load tests, status page, per-user prefs |
+| 7 | #14 | `phase-8-beta-launch`        | `phase-7-beta-readiness`       | Worker throughput, onboarding checklist, feedback, example app |
+| 8 | #15 | `phase-9-private-beta-readiness` | `phase-8-beta-launch`      | Delivery CAS claims, DX fixes, backup docs, beta sim |
 
-Phase 8 (`phase-8-beta-launch`, PR to be opened) targets `phase-7-beta-readiness`
-and merges last.
+Dependabot PRs #3–#7 target `main` independently — they can merge before or
+after the phase chain, but rebase/retarget them after #8 lands since they
+touch shared files (`package.json`, lockfile, workflows).
 
 ## Before each merge
 

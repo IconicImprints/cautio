@@ -336,6 +336,7 @@ export type Database = {
           alert_id: string | null
           attempts: number
           channel: string
+          claimed_at: string | null
           created_at: string
           id: string
           last_error: string | null
@@ -351,6 +352,7 @@ export type Database = {
           alert_id?: string | null
           attempts?: number
           channel: string
+          claimed_at?: string | null
           created_at?: string
           id?: string
           last_error?: string | null
@@ -365,6 +367,7 @@ export type Database = {
           alert_id?: string | null
           attempts?: number
           channel?: string
+          claimed_at?: string | null
           created_at?: string
           id?: string
           last_error?: string | null

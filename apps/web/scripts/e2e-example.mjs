@@ -40,7 +40,6 @@ const token = (await (await fetch(`${SUPA}/auth/v1/token?grant_type=password`, {
 const H_USER = { apikey: PUB, Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
 const rpcU = (fn, args) => fetch(`${SUPA}/rest/v1/rpc/${fn}`, { method: "POST", headers: H_USER, body: JSON.stringify(args) }).then(r => r.json().then(d => ({ status: r.status, data: d })));
 
-await rpcU("create_organization", { p_name: "E2E Org" });
 const projectId = (await rpcU("create_project", { p_name: "E2E", p_environment: "development" })).data;
 const apiKey = (await rpcU("create_api_key", { p_project_id: projectId, p_name: "demo", p_scopes: ["ingest"] })).data;
 check("project + api key created", !!projectId && !!apiKey?.secret);

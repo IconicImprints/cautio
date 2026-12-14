@@ -128,10 +128,22 @@ function makeClient(url: string, serviceKey: string) {
       if (!res.ok) throw new Error(`${fn} -> ${res.status}: ${text.slice(0, 300)}`);
       return (text ? JSON.parse(text) : null) as T;
     },
-    async rest<T>(pathQuery: string): Promise<T> {
-      const res = await fetch(`${base}/${pathQuery}`, { headers: h });
+    async rest<T>(
+      pathQuery: string,
+      init?: { method?: string; body?: unknown; prefer?: string },
+    ): Promise<T> {
+      const res = await fetch(`${base}/${pathQuery}`, {
+        method: init?.method ?? "GET",
+        headers: {
+          ...h,
+          ...(init?.prefer ? { Prefer: init.prefer } : {}),
+          ...(init?.body !== undefined ? { "Content-Type": "application/json" } : {}),
+        },
+        body: init?.body === undefined ? undefined : JSON.stringify(init.body),
+      });
       if (!res.ok) throw new Error(`rest ${pathQuery} -> ${res.status}`);
-      return (await res.json()) as T;
+      const text = await res.text();
+      return (text ? JSON.parse(text) : null) as T;
     },
     async insertAlert(alert: {
       org_id: string;
@@ -436,14 +448,27 @@ async function processNotifications(
   }
 
   // 2. Drain pending/failed deliveries (bounded retries across runs).
+  //    Each delivery is claimed atomically (status -> 'sending') before
+  //    sending, so overlapping workers can't double-deliver. Claims stale
+  //    for >2min (crashed worker) become claimable again.
+  const staleBefore = new Date(Date.now() - 120_000).toISOString();
   const pending = await client.rest<
     { id: string; channel: string; attempts: number; webhook_id: string | null; alert_id: string | null }[]
   >(
-    `notification_deliveries?status=in.(pending,failed)&attempts=lt.${MAX_NOTIFY_ATTEMPTS}` +
+    `notification_deliveries?or=(status.in.(pending,failed),and(status.eq.sending,claimed_at.lt.${staleBefore}))` +
+      `&attempts=lt.${MAX_NOTIFY_ATTEMPTS}` +
       `&order=created_at.asc&limit=50&select=id,channel,attempts,webhook_id,alert_id`,
   );
 
   for (const d of pending ?? []) {
+    // CAS claim: only succeeds if the row still matches the claimable set.
+    const claimed = await client.rest<{ id: string }[]>(
+      `notification_deliveries?id=eq.${d.id}` +
+        `&or=(status.in.(pending,failed),and(status.eq.sending,claimed_at.lt.${staleBefore}))` +
+        `&select=id`,
+      { method: "PATCH", body: { status: "sending", claimed_at: new Date().toISOString(), attempts: d.attempts + 1 }, prefer: "return=representation" },
+    );
+    if (!claimed || claimed.length === 0) continue; // another worker took it
     const attempts = d.attempts + 1;
     let result: { ok: boolean; code?: number; error?: string };
     try {
@@ -475,9 +500,10 @@ async function processNotifications(
     }
 
     const dead = !result.ok && attempts >= MAX_NOTIFY_ATTEMPTS;
+    // attempts was already incremented by the CAS claim; just finalize.
     await client.patch(`notification_deliveries?id=eq.${d.id}`, {
       status: result.ok ? "sent" : dead ? "failed" : "pending",
-      attempts,
+      claimed_at: null,
       last_error: result.ok ? null : (result.error ?? "failed").slice(0, 500),
       response_code: result.code ?? null,
       sent_at: result.ok ? new Date().toISOString() : null,
