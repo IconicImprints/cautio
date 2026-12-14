@@ -32,13 +32,14 @@ export function Footer() {
   return (
     <footer className="bg-footer">
       <div className="mx-auto max-w-[1320px] px-6 py-20 md:px-10">
-        <div className="grid grid-cols-2 gap-10 md:grid-cols-4">
+        <div className="grid grid-cols-2 gap-10 md:grid-cols-3 lg:grid-cols-5">
           <div>
             <Logo />
           </div>
           <Column title="Product" links={footerLinks.product} />
           <Column title="Project" links={footerLinks.project} />
           <Column title="Account" links={footerLinks.account} />
+          <Column title="Community" links={footerLinks.social} />
         </div>
         <div className="mt-16 flex flex-col gap-2 border-t border-line pt-6 text-[13px] text-muted sm:flex-row sm:items-center sm:justify-between">
           <p>© 2026 Cautio</p>
