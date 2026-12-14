@@ -163,3 +163,41 @@ MIT.
 - No captcha in V1 (postponed).
 - Vercel Authentication on preview URLs may interfere with emailed links
   on preview deployments; production alias is unaffected.
+
+## Phase 4 decisions (API keys, security events, detection, alerts)
+
+- New tables (same conventions: ENABLE+FORCE RLS, SELECT-only to
+  authenticated, writes via security-definer RPCs): `api_keys`,
+  `security_events`, `detection_rules`, `alerts`.
+- API keys: `cau_` + 43 base64url chars (256-bit `gen_random_bytes`),
+  generated inside `public.create_api_key`. Only a bcrypt hash
+  (`extensions.crypt`, cost 10) is stored; the 12-char prefix is the
+  public lookup handle and is unique. Scopes are an allowlist
+  (`ingest`, `read`) enforced by `api_key_scopes_valid`. Secrets are
+  returned exactly once in the RPC response and never logged or stored
+  elsewhere. `last_used_at` writes are throttled to 1/minute.
+- `public.validate_api_key(prefix, secret)` and
+  `public.ingest_event(...)` are executable by `anon` — machine callers
+  authenticate with the publishable key + API key, no user JWT. Any
+  failure (unknown prefix, wrong secret, revoked, expired) returns the
+  same empty result; there is no oracle.
+- `ingest_event` re-validates the key internally so org/project/key
+  attribution cannot be forged by the caller. `dedupe_key` uniqueness is
+  per-project via a partial unique index; duplicates return null rather
+  than erroring. Payloads are size-capped (64KB payload / 16KB source).
+- `security_events.status` (`pending`/`processed`/`failed`) is the hook
+  for the Phase 5+ processing pipeline; `detection_rules` and `alerts`
+  are schema-only infrastructure — no write RPCs yet.
+- Server API lives in `src/lib/api/`: `keys.ts` (create/list/revoke via
+  authenticated RPCs), `events.ts` (`ingestEvent` via the anon client,
+  `listProjectEvents` via RLS), `key-format.ts`, `events-schema.ts`,
+  `rate-limit.ts` (in-memory fixed window — per-instance only, shared
+  store is a later phase). `src/lib/supabase/anon.ts` is a cookie-less
+  publishable-key client for `/v1` machine endpoints.
+- `POST /v1/events` accepts `Authorization: Bearer cau_…` or
+  `X-API-Key`, rate-limits 60 req/min per key prefix, zod-validates the
+  body, and returns 202 `{event_id, deduplicated}` — 401 for invalid
+  keys, 429 with `Retry-After`. It is functional but NOT
+  production-hardened (no request signing, per-instance rate limit).
+- There is no API-key management UI yet — that is Phase 5 dashboard
+  work. Keys are created via the RPC (tests exercise it directly).

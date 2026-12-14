@@ -14,6 +14,142 @@ export type Database = {
   }
   public: {
     Tables: {
+      alerts: {
+        Row: {
+          created_at: string
+          event_id: string | null
+          id: string
+          message: string
+          metadata: NonNullable<Json>
+          org_id: string
+          project_id: string
+          resolved_at: string | null
+          rule_id: string | null
+          severity: string
+          status: string
+          title: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          event_id?: string | null
+          id?: string
+          message?: string
+          metadata?: NonNullable<Json>
+          org_id: string
+          project_id: string
+          resolved_at?: string | null
+          rule_id?: string | null
+          severity: string
+          status?: string
+          title: string
+        }
+        Update: {
+          created_at?: string
+          event_id?: string | null
+          id?: string
+          message?: string
+          metadata?: NonNullable<Json>
+          org_id?: string
+          project_id?: string
+          resolved_at?: string | null
+          rule_id?: string | null
+          severity?: string
+          status?: string
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "alerts_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "security_events"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "alerts_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "alerts_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "alerts_rule_id_fkey"
+            columns: ["rule_id"]
+            isOneToOne: false
+            referencedRelation: "detection_rules"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      api_keys: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          expires_at: string | null
+          id: string
+          last_used_at: string | null
+          name: string
+          org_id: string
+          prefix: string
+          project_id: string
+          revoked_at: string | null
+          scopes: string[]
+          secret_hash: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          expires_at?: string | null
+          id?: string
+          last_used_at?: string | null
+          name: string
+          org_id: string
+          prefix: string
+          project_id: string
+          revoked_at?: string | null
+          scopes?: string[]
+          secret_hash: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          expires_at?: string | null
+          id?: string
+          last_used_at?: string | null
+          name?: string
+          org_id?: string
+          prefix?: string
+          project_id?: string
+          revoked_at?: string | null
+          scopes?: string[]
+          secret_hash?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "api_keys_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "api_keys_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       audit_logs: {
         Row: {
           action: string
@@ -59,6 +195,61 @@ export type Database = {
           },
           {
             foreignKeyName: "audit_logs_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      detection_rules: {
+        Row: {
+          config: NonNullable<Json>
+          created_at: string
+          created_by: string | null
+          enabled: boolean
+          id: string
+          name: string
+          org_id: string
+          project_id: string | null
+          type: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          config?: NonNullable<Json>
+          created_at?: string
+          created_by?: string | null
+          enabled?: boolean
+          id?: string
+          name: string
+          org_id: string
+          project_id?: string | null
+          type: string
+          updated_at?: string
+        }
+        Update: {
+          config?: NonNullable<Json>
+          created_at?: string
+          created_by?: string | null
+          enabled?: boolean
+          id?: string
+          name?: string
+          org_id?: string
+          project_id?: string | null
+          type?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "detection_rules_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "detection_rules_project_id_fkey"
             columns: ["project_id"]
             isOneToOne: false
             referencedRelation: "projects"
@@ -157,16 +348,120 @@ export type Database = {
           },
         ]
       }
+      security_events: {
+        Row: {
+          api_key_id: string | null
+          created_at: string
+          dedupe_key: string | null
+          id: string
+          occurred_at: string
+          org_id: string
+          payload: NonNullable<Json>
+          project_id: string
+          received_at: string
+          severity: string
+          source: NonNullable<Json>
+          status: string
+          type: string
+        }
+        ComputedFields: never
+        Insert: {
+          api_key_id?: string | null
+          created_at?: string
+          dedupe_key?: string | null
+          id?: string
+          occurred_at?: string
+          org_id: string
+          payload?: NonNullable<Json>
+          project_id: string
+          received_at?: string
+          severity: string
+          source?: NonNullable<Json>
+          status?: string
+          type: string
+        }
+        Update: {
+          api_key_id?: string | null
+          created_at?: string
+          dedupe_key?: string | null
+          id?: string
+          occurred_at?: string
+          org_id?: string
+          payload?: NonNullable<Json>
+          project_id?: string
+          received_at?: string
+          severity?: string
+          source?: NonNullable<Json>
+          status?: string
+          type?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "security_events_api_key_id_fkey"
+            columns: ["api_key_id"]
+            isOneToOne: false
+            referencedRelation: "api_keys"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "security_events_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "security_events_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
+      api_key_scopes_valid: { Args: { p_scopes: string[] }; Returns: boolean }
+      create_api_key: {
+        Args: {
+          p_expires_at?: string
+          p_name: string
+          p_project_id: string
+          p_scopes?: string[]
+        }
+        Returns: Json
+      }
       create_project: {
         Args: { p_environment: string; p_name: string }
         Returns: string
       }
+      ingest_event: {
+        Args: {
+          p_dedupe_key?: string
+          p_occurred_at?: string
+          p_payload?: Json
+          p_prefix: string
+          p_secret: string
+          p_severity: string
+          p_source?: Json
+          p_type: string
+        }
+        Returns: string
+      }
       is_org_member: { Args: { p_org_id: string }; Returns: boolean }
+      revoke_api_key: { Args: { p_key_id: string }; Returns: undefined }
+      validate_api_key: {
+        Args: { p_prefix: string; p_secret: string }
+        Returns: {
+          key_id: string
+          org_id: string
+          project_id: string
+          scopes: string[]
+        }[]
+      }
     }
     Enums: {
       [_ in never]: never
