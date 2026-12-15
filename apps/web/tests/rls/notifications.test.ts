@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import {
   adminCreateUser,
-  adminDeleteUser,
+  cleanupTestUsers,
   rest,
   rpc,
   serviceKey,
@@ -45,7 +45,7 @@ async function orgId(u: TestUser): Promise<string> {
 }
 
 afterAll(async () => {
-  for (const id of createdUserIds) await adminDeleteUser(id);
+  await cleanupTestUsers(createdUserIds);
 });
 
 describe("notifications & retention RPCs (remote dev project)", () => {

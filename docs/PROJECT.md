@@ -166,6 +166,11 @@ MIT.
   Covers signup/verify/onboard, neutral enumeration surfaces, reset +
   scope:'others' sign-out, open redirects, route protection, tenant 404
   parity, double-submit, no-JS forms, axe, headers, screenshots.
+  Against Vercel preview deployments set `VERCEL_BYPASS` in `.env.local`
+  (or the environment) to a `protectionBypass` token for `cautio-web`
+  created via `vercel project` / Vercel API; the script sends it as the
+  `x-vercel-protection-bypass` header. The value is read from the
+  environment only — never commit it.
 
 ## Risks / launch blockers (carried forward)
 

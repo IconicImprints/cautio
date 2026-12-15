@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import {
   adminCreateUser,
-  adminDeleteUser,
+  cleanupTestUsers,
   dbQuery,
   PUBLISHABLE_KEY,
   rest,
@@ -50,29 +50,7 @@ function errText(data: unknown): string {
 afterAll(async () => {
   // Remove test organizations (cascades members/projects/audit) via service
   // role, then delete the auth users.
-  const svc = {
-    apikey: serviceKey(),
-    Authorization: `Bearer ${serviceKey()}`,
-  };
-  if (createdUserIds.length > 0) {
-    const ids = createdUserIds.map((id) => `"${id}"`).join(",");
-    // Find orgs through org_members of test users.
-    const members = await fetch(
-      `${SUPABASE_URL}/rest/v1/org_members?user_id=in.(${ids})&select=org_id`,
-      { headers: { ...svc, "Content-Type": "application/json" } },
-    );
-    const rows = (await members.json()) as { org_id: string }[];
-    const orgIds = [...new Set(rows.map((r) => r.org_id))];
-    if (orgIds.length > 0) {
-      await fetch(
-        `${SUPABASE_URL}/rest/v1/organizations?id=in.(${orgIds.map((o) => `"${o}"`).join(",")})`,
-        { method: "DELETE", headers: svc },
-      );
-    }
-    for (const id of createdUserIds) {
-      await adminDeleteUser(id).catch(() => {});
-    }
-  }
+  await cleanupTestUsers(createdUserIds);
 });
 
 describe("RLS suite (remote dev project)", () => {
@@ -493,6 +471,17 @@ describe("RLS suite (remote dev project)", () => {
     );
     expect(create.status).toBe(200);
 
+    // Capture the org id so we can prove it is deleted, not emptied.
+    const svc = { apikey: serviceKey(), Authorization: `Bearer ${serviceKey()}` };
+    const before = (await (
+      await fetch(
+        `${SUPABASE_URL}/rest/v1/org_members?user_id=eq.${a.id}&select=org_id`,
+        { headers: svc },
+      )
+    ).json()) as { org_id: string }[];
+    expect(before).toHaveLength(1);
+    const orgId = before[0]!.org_id;
+
     const res = await rpc("delete_my_account", {}, a.jwt);
     expect(res.status).toBe(204);
 
@@ -508,12 +497,19 @@ describe("RLS suite (remote dev project)", () => {
     expect(signin.status).toBeGreaterThanOrEqual(400);
 
     // Orgs/projects are gone (service role sees nothing for this user).
-    const svc = { apikey: serviceKey(), Authorization: `Bearer ${serviceKey()}` };
     const members = await fetch(
       `${SUPABASE_URL}/rest/v1/org_members?user_id=eq.${a.id}&select=org_id`,
       { headers: svc },
     ).then((r) => r.json());
     expect(members).toEqual([]);
+
+    // The sole-member org row itself is deleted — no empty "My workspace"
+    // shell is left behind.
+    const orgs = await fetch(
+      `${SUPABASE_URL}/rest/v1/organizations?id=eq.${orgId}&select=id`,
+      { headers: svc },
+    ).then((r) => r.json());
+    expect(orgs).toEqual([]);
 
     // Orphan check: no projects reference a deleted org for this user.
     const projects = await fetch(
