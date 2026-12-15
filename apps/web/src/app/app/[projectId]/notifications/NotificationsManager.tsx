@@ -50,6 +50,7 @@ export function NotificationsManager({
   settings,
   deliveries,
   myPrefs,
+  emailEnabled,
 }: {
   projectId: string;
   webhooks: WebhookSummary[];
@@ -57,6 +58,7 @@ export function NotificationsManager({
   settings: ProjectSettings;
   deliveries: DeliverySummary[];
   myPrefs: NotificationPrefs;
+  emailEnabled: boolean;
 }) {
   const toast = useToast();
   const [state, formAction, pending] = useActionState<WebhookResult, FormData>(
@@ -194,10 +196,14 @@ export function NotificationsManager({
         <h2 className="text-base font-medium text-fg">Notification preferences</h2>
         <form action={prefsAction} className="mt-4 grid gap-4 sm:grid-cols-2">
           <input type="hidden" name="project_id" value={projectId} />
-          <label className="flex items-center gap-2 text-sm text-fg">
-            <input type="checkbox" name="email_enabled" defaultChecked={prefs.email_enabled} className="h-4 w-4" />
-            Email me when alerts are created
-          </label>
+          {emailEnabled ? (
+            <label className="flex items-center gap-2 text-sm text-fg">
+              <input type="checkbox" name="email_enabled" defaultChecked={prefs.email_enabled} className="h-4 w-4" />
+              Email me when alerts are created
+            </label>
+          ) : (
+            <input type="hidden" name="email_enabled" value={prefs.email_enabled ? "on" : ""} />
+          )}
           <Field label="Minimum severity" htmlFor="min-sev">
             <Select id="min-sev" name="min_severity" defaultValue={prefs.min_severity}>
               <option value="info">info and above</option>
@@ -248,7 +254,8 @@ export function NotificationsManager({
         </div>
       </Card>
 
-      {/* Per-user preferences */}
+      {/* Per-user preferences — only meaningful when email delivery exists */}
+      {emailEnabled && (
       <Card>
         <h2 className="text-base font-medium text-fg">My email preferences</h2>
         <p className="mt-1 text-sm text-muted">
@@ -286,6 +293,7 @@ export function NotificationsManager({
           </div>
         </form>
       </Card>
+      )}
 
       {/* Recent deliveries */}
       <Card>

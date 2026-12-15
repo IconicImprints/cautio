@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { AppShell } from "@/components/ui/AppShell";
 import { SignOutButton } from "@/components/auth/SignOutButton";
 import { requireUser } from "@/lib/auth/session";
@@ -40,6 +41,7 @@ export default async function ProjectLayout({
         { label: "Alerts", href: `${base}/alerts` },
         { label: "API keys", href: `${base}/keys` },
         { label: "Notifications", href: `${base}/notifications` },
+        { label: "Settings", href: `${base}/settings` },
       ]}
       projectSwitcher={
         <p className="truncate px-1 text-sm font-medium text-fg">
@@ -48,6 +50,12 @@ export default async function ProjectLayout({
       }
       accountMenu={
         <div className="flex items-center gap-3">
+          <Link
+            href="/account"
+            className="hidden text-[13px] text-muted underline-offset-2 hover:text-fg hover:underline sm:inline"
+          >
+            Account
+          </Link>
           <span className="hidden max-w-40 truncate text-[13px] text-dim sm:inline">
             {user.email}
           </span>

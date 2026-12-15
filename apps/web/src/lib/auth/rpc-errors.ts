@@ -8,6 +8,8 @@ const MESSAGES: Record<string, string> = {
     "Choose a valid environment: production, staging, or development.",
   project_limit_reached: "Your workspace already has 5 projects.",
   project_name_taken: "A project with that name already exists.",
+  project_not_found: "Project not found.",
+  account_delete_failed: "Could not delete the account. Please try again.",
 };
 
 export function friendlyRpcError(message: string | undefined): string {

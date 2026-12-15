@@ -97,6 +97,9 @@ async function cleanup() {
 // --- browser helpers ---------------------------------------------------------
 const browser = await chromium.launch({ channel: process.env.PW_CHANNEL ?? "chrome" });
 async function newPage(opts = {}) {
+  if (process.env.VERCEL_BYPASS) {
+    opts.extraHTTPHeaders = { ...opts.extraHTTPHeaders, "x-vercel-protection-bypass": process.env.VERCEL_BYPASS };
+  }
   const ctx = await browser.newContext(opts);
   return { ctx, page: await ctx.newPage() };
 }
@@ -115,7 +118,9 @@ async function uiSignup(page, email, password = PW) {
   await page.fill('input[name="password"]', password);
   await page.fill('input[name="confirmPassword"]', password);
   await page.click('button[type="submit"]');
-  await page.waitForURL("**/verify-email**", { timeout: 15000 });
+  // Email confirmations are disabled: a fresh signup returns a session and
+  // lands on /onboarding. /verify-email remains only as the dormant fallback.
+  await page.waitForURL(/\/(onboarding|verify-email)/, { timeout: 15000 });
 }
 async function uiLogin(page, email, password = PW) {
   await page.goto(`${BASE}/login`);
@@ -131,29 +136,16 @@ async function confirmViaApi(page, type, email) {
 
 try {
   // ============================ HAPPY PATH ==================================
-  await section("happy path: signup -> verify -> onboard -> project", async () => {
-    const u = await makeUser("happy", false); // unconfirmed
+  await section("happy path: signup -> onboard -> project", async () => {
+    // Fresh email through the real UI — no pre-created user, no verification
+    // (email confirmations are disabled; /verify-email + /auth/confirm stay
+    // dormant for re-enabling).
+    const email = `e2e-happy-${rand()}@example.invalid`;
     const { ctx, page } = await newPage();
 
-    await uiSignup(page, u.email);
-    check("signup lands on /verify-email", page.url().includes("/verify-email"));
-    const body = await page.textContent("body");
-    check("masked email shown", /e\*\*\*@example\.invalid/.test(body ?? ""), body?.slice(0, 120));
-    await shot(page, "verify-email-360");
-
-    // GET /auth/confirm twice must NOT consume the token
-    const link = await confirmViaApi(page, "signup", u.email);
-    await page.goto(link);
-    await page.waitForSelector('button:has-text("Confirm")', { timeout: 15000 });
-    check("confirm page shows Confirm button (GET did not consume)", true);
-    await page.goto(link); // second GET
-    await page.waitForSelector('button:has-text("Confirm")', { timeout: 15000 });
-    check("second GET still shows Confirm (token not consumed)", true);
-
-    // POST consumes it -> /onboarding
-    await page.click('button:has-text("Confirm")');
-    await page.waitForURL("**/onboarding**", { timeout: 15000 });
-    check("confirm POST -> /onboarding", true);
+    await uiSignup(page, email);
+    check("signup lands on /onboarding (confirmations disabled)", page.url().includes("/onboarding"));
+    await shot(page, "onboarding-after-signup");
 
     // Onboarding validation: empty submit shows error
     await page.click('button:has-text("Create project")');
@@ -188,22 +180,18 @@ try {
     await page.waitForURL(/\/login\?next=/, { timeout: 15000 });
     check("sign out -> /app redirects to /login?next=", page.url().includes("next="));
 
-    u.projectId = projectId;
-    await ctx.close();
-    globalThis.__happy = u;
+    globalThis.__happy = { projectId };
   });
 
   // ============================ LOGIN =======================================
   await section("login failure messages are identical", async () => {
     const known = await makeUser("known");
     const unknownEmail = `ghost-${rand()}@example.invalid`;
-    const unverified = await makeUser("unv", false);
 
     const msgs = [];
     for (const [email, pw, label] of [
       [known.email, "wrong-password-1", "wrong password"],
       [unknownEmail, PW, "unknown email"],
-      [unverified.email, PW, "unverified email"],
     ]) {
       const { ctx, page } = await newPage();
       await uiLogin(page, email, pw);
@@ -227,10 +215,20 @@ try {
   await section("signup with existing email is neutral", async () => {
     const existing = await makeUser("exists");
     const { ctx, page } = await newPage();
-    await uiSignup(page, existing.email);
-    check("existing email -> /verify-email (same as new)", page.url().includes("/verify-email"));
-    const body = await page.textContent("body");
-    check("masked email shown for existing", /e\*\*\*@example\.invalid/.test(body ?? ""));
+    // With confirmations disabled Supabase reveals existing emails; the
+    // action maps that to one neutral message and stays on /signup.
+    await page.goto(`${BASE}/signup`);
+    await page.fill('input[name="email"]', existing.email);
+    await page.fill('input[name="password"]', PW);
+    await page.fill('input[name="confirmPassword"]', PW);
+    await page.click('button[type="submit"]');
+    await page.waitForFunction(
+      () => [...document.querySelectorAll('div[role="alert"]')].some((e) => e.textContent.trim().length > 0),
+      { timeout: 15000 },
+    );
+    const msg = (await page.$$eval('div[role="alert"]', (els) => els.map((e) => e.textContent))).find((t) => t.trim());
+    check("existing email -> neutral message", /couldn't create that account/i.test(msg ?? ""), msg ?? "");
+    check("stays on /signup (no session leaked)", page.url().includes("/signup"));
     await ctx.close();
   });
 
@@ -305,7 +303,7 @@ try {
       await page.fill('input[name="email"]', u.email);
       await page.fill('input[name="password"]', PW);
       await page.click('button[type="submit"]');
-      await page.waitForURL(/localhost:3000\/(app|onboarding)/, { timeout: 15000 });
+      await page.waitForURL(/\/(app|onboarding)/, { timeout: 15000 });
       check(`next=${next.slice(0, 30)} -> same origin`, page.url().startsWith(BASE), page.url());
       await ctx.close();
     }
@@ -384,7 +382,8 @@ try {
 
   // ============================ JS DISABLED ==================================
   await section("forms work with JavaScript disabled", async () => {
-    const u = await makeUser("nojs", false);
+    // Fresh email: the UI signup itself creates the account (no verification).
+    const u = { email: `e2e-nojs-${rand()}@example.invalid` };
     const { ctx, page } = await newPage({ javaScriptEnabled: false });
 
     // signup (MPA form submit)
@@ -393,8 +392,12 @@ try {
     await page.fill('input[name="password"]', PW);
     await page.fill('input[name="confirmPassword"]', PW);
     await page.click('button[type="submit"]');
-    await page.waitForURL("**/verify-email**", { timeout: 20000 });
+    await page.waitForURL(/\/(onboarding|verify-email)/, { timeout: 20000 });
     check("no-JS signup works", true);
+
+    // The signup left a session; drop it so /login and /forgot-password
+    // render their forms instead of redirecting to /app.
+    await ctx.clearCookies();
 
     // login wrong creds -> generic message rendered server-side
     await page.goto(`${BASE}/login`);

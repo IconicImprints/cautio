@@ -408,6 +408,13 @@ async function processNotifications(
   supabaseUrl: string,
   serviceKey: string,
 ): Promise<void> {
+  // Email channel only exists when SMTP is configured. Without it we must
+  // not create email deliveries at all, and any leftover pending email rows
+  // are finalized as 'skipped' rather than retried into smtp_not_configured.
+  const emailEnabled = Boolean(
+    process.env.CAUTIO_SMTP_URL && process.env.CAUTIO_EMAIL_FROM,
+  );
+
   // 1. Enqueue: for each alert, matching enabled webhooks + email pref.
   for (const alert of alerts) {
     try {
@@ -431,7 +438,7 @@ async function processNotifications(
           channel: "webhook",
         });
       }
-      if (prefs?.email_enabled) {
+      if (prefs?.email_enabled && emailEnabled) {
         const rank = SEVERITY_RANK[alert.severity] ?? 0;
         const minRank = SEVERITY_RANK[prefs.min_severity] ?? 1;
         if (rank >= minRank) {
@@ -497,7 +504,9 @@ async function processNotifications(
           result = await deliverWebhook(hook, alert);
         }
       } else if (d.channel === "email") {
-        result = await deliverEmail(client, d.alert_id, supabaseUrl, serviceKey);
+        result = emailEnabled
+          ? await deliverEmail(client, d.alert_id, supabaseUrl, serviceKey)
+          : { ok: false, error: "email_disabled" };
       } else {
         result = { ok: false, error: "unknown_channel" };
       }
@@ -506,16 +515,17 @@ async function processNotifications(
     }
 
     const dead = !result.ok && attempts >= MAX_NOTIFY_ATTEMPTS;
+    const skipped = result.error === "email_disabled";
     // attempts was already incremented by the CAS claim; just finalize.
     await client.patch(`notification_deliveries?id=eq.${d.id}`, {
-      status: result.ok ? "sent" : dead ? "failed" : "pending",
+      status: result.ok ? "sent" : skipped ? "skipped" : dead ? "failed" : "pending",
       claimed_at: null,
       last_error: result.ok ? null : (result.error ?? "failed").slice(0, 500),
       response_code: result.code ?? null,
       sent_at: result.ok ? new Date().toISOString() : null,
     });
     if (result.ok) stats.notificationsSent += 1;
-    else stats.notificationsFailed += 1;
+    else if (!skipped) stats.notificationsFailed += 1;
   }
 }
 
