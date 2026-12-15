@@ -24,3 +24,15 @@ await c.events.ingest({
   severity: "warning",
   payload: { username: "u_1" },
 });`;
+
+export const supabaseSnippet = `import { Cautio } from "@cautio/sdk";
+
+const c = new Cautio({
+  apiKey: process.env.CAUTIO_API_KEY, // cau_…
+});
+
+// After sign-in succeeds:
+if (await c.isBanned(user.id)) {
+  await supabase.auth.signOut();
+  return deny(); // your 403
+}`;

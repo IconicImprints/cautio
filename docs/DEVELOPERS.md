@@ -8,9 +8,9 @@ to your dashboard, webhooks and email.
 
 1. Sign up at the app, verify your email, and create a project
    (onboarding creates one automatically).
-2. Open the project → **API keys** → create a key with the `ingest` scope.
-   Copy the `cau_…` secret immediately — it is shown once and only its
-   bcrypt hash is stored.
+2. Open the project → **API keys** → create a key (the `ingest` scope —
+   "Send events and check ban status"). Copy the `cau_…` secret
+   immediately — it is shown once and only its bcrypt hash is stored.
 3. Install the SDK or call the API directly.
 
 ## Sending your first event
@@ -44,6 +44,80 @@ Response: `202 {"event_id":"…","deduplicated":false}`. A repeated
 Event fields: `type` (1–120 chars), `severity` (`info|warning|critical`),
 `payload`/`source` (JSON, ≤64KB/≤16KB), `occurred_at` (ISO 8601, clamped
 to [now−400d, now+1h]), `dedupe_key` (≤200 chars, per-project unique).
+When `payload` contains `user_id` (or `userId`, or `user.id`) and/or an
+email field, the user is upserted into **Users** automatically.
+
+## Users, bans & enforcement
+
+Cautio stores ban state; **your app enforces it**. Cautio cannot block
+anyone itself — your server asks and your own code denies the request.
+
+Every screen and doc says this plainly: a ban in Cautio is a record, not
+a block.
+
+Users appear under **Users** (synced from event payloads, or explicitly
+via `POST /v1/users/sync`). From a user's profile you can **ban**,
+**temp-ban** (1h–30d or custom ≤365d) or **unban**, with a required
+reason; every action lands in the project's **Audit log**.
+
+### Status endpoint
+
+```
+GET /v1/users/{external_id}/status
+→ {"external_id","status":"active"|"banned","banned_until","reason","known"}
+```
+
+Unknown users return `status: "active", known: false`. Temporary bans
+expire at read time (`banned_until` vs now — no cron). Responses are
+`Cache-Control: no-store`. The same `ingest` scope covers this endpoint.
+
+```
+POST /v1/users/sync   {"external_id":"u_123","email":"u@x.test"?}
+→ same status object
+```
+
+### SDK
+
+```ts
+const cautio = new Cautio({ apiKey: process.env.CAUTIO_API_KEY! });
+
+const status = await cautio.users.getStatus("u_123");
+await cautio.users.sync({ externalId: "u_123", email: "u@x.test" });
+const banned = await cautio.isBanned("u_123"); // boolean
+```
+
+Status checks use a short timeout (`statusTimeoutMs`, default **2s**)
+and **fail open** by default: on timeout/network/HTTP error the user is
+treated as not banned and the error is reported via `onError`. Set
+`failClosed: true` to treat errors as banned instead — choose based on
+your risk tolerance. `users.sync` always throws on failure (it is an
+explicit call, not the enforcement path).
+
+### Supabase login-handler example
+
+Check the ban after a successful sign-in, before issuing a session:
+
+```ts
+import { createClient } from "@supabase/supabase-js";
+import { Cautio } from "@cautio/sdk";
+
+const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!);
+const cautio = new Cautio({ apiKey: process.env.CAUTIO_API_KEY! }); // cau_…
+
+export async function onLogin(email: string, password: string) {
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error || !data.user) return { ok: false, error };
+
+  if (await cautio.isBanned(data.user.id)) {
+    await supabase.auth.signOut();
+    return { ok: false, error: "Account suspended" };
+  }
+  return { ok: true, session: data.session };
+}
+```
+
+`isBanned` fails open by default — pair it with `onError` logging or
+`failClosed: true` if a Cautio outage should block logins.
 
 ## Detection rules
 
@@ -93,6 +167,8 @@ missing the headers at the edge.
 
 - `POST /v1/events`: 60 req/min per API key + 600 req/min per key
   prefix (shared, persistent, atomic fixed window).
+- `GET /v1/users/{id}/status` and `POST /v1/users/sync`: 60 req/min per
+  key + 600 req/min per prefix, in their own buckets.
 - 429 responses include `Retry-After`.
 - Worker/notification delivery: webhook timeout 10s, ≤5 attempts.
 
@@ -123,9 +199,12 @@ const ok = verifyWebhookSignature({
 
 ## SDK options & versioning
 
-`apiKey` (required), `baseUrl`, `timeoutMs` (10s), `maxRetries` (2 —
-transport/5xx only, never 4xx), `signRequests` (default true),
-`dedupeKey` per event. Semver; pre-1.0 minor versions may add fields.
+`apiKey` (required), `baseUrl` (default `https://cautio-web.vercel.app`),
+`timeoutMs` (10s, events only), `statusTimeoutMs` (2s, user checks),
+`maxRetries` (2 — transport/5xx only, never 4xx, events only),
+`signRequests` (default true), `failClosed` + `onError` (status-check
+enforcement mode), `dedupeKey` per event. Semver; pre-1.0 minor versions
+may add fields.
 
 ## Security best practices
 

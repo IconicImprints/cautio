@@ -17,4 +17,6 @@ next-env.d.ts
 supabase/.temp/
 supabase/.branches/
 backups/
+
+# Local audit scratch dir (never commit)
 audit-tmp/

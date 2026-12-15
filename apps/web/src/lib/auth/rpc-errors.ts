@@ -9,6 +9,12 @@ const MESSAGES: Record<string, string> = {
   project_limit_reached: "Your workspace already has 5 projects.",
   project_name_taken: "A project with that name already exists.",
   project_not_found: "Project not found.",
+  user_not_found: "That user was not found for this project.",
+  invalid_external_id: "Invalid user id.",
+  invalid_reason: "Reason must be between 1 and 500 characters.",
+  invalid_expires_at: "Choose an expiry in the future, up to 365 days.",
+  invalid_note: "A note of 1-500 characters is required.",
+  invalid_action: "Invalid moderation action.",
   account_delete_failed: "Could not delete the account. Please try again.",
 };
 

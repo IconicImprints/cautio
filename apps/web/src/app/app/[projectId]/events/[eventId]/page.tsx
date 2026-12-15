@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Badge, SeverityDot } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
 import { getEvent } from "@/lib/api/events";
+import { eventUserId, findAppUserByExternalId } from "@/lib/api/app-users";
 import { uuidSchema } from "@/lib/auth/schemas";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -52,6 +53,9 @@ export default async function EventDetailPage({
   // RLS already scopes to the caller's org; a foreign or missing event is a 404.
   if (!event || event.project_id !== project.id) notFound();
 
+  const uid = eventUserId(event.payload);
+  const appUser = uid ? await findAppUserByExternalId(project.id, uid) : null;
+
   const fmt = (iso: string) =>
     new Date(iso).toLocaleString("en-US", {
       dateStyle: "medium",
@@ -99,6 +103,23 @@ export default async function EventDetailPage({
               {event.api_key_id ?? "—"}
             </dd>
           </div>
+          {uid && (
+            <div>
+              <dt className="text-[13px] text-muted">User</dt>
+              <dd className="mt-1 text-sm">
+                {appUser ? (
+                  <Link
+                    href={`/app/${project.id}/users/${appUser.id}`}
+                    className="text-accent hover:text-fg"
+                  >
+                    {appUser.email ?? appUser.external_id}
+                  </Link>
+                ) : (
+                  <span className="font-mono text-[13px] text-fg">{uid}</span>
+                )}
+              </dd>
+            </div>
+          )}
         </dl>
       </Card>
 

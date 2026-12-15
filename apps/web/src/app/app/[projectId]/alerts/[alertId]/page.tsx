@@ -4,6 +4,8 @@ import { notFound } from "next/navigation";
 import { Badge, SeverityDot } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
 import { getAlert } from "@/lib/api/alerts";
+import { getEvent } from "@/lib/api/events";
+import { eventUserId, findAppUserByExternalId } from "@/lib/api/app-users";
 import { AlertStatusButtons } from "../AlertStatusButtons";
 import { uuidSchema } from "@/lib/auth/schemas";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -45,6 +47,14 @@ export default async function AlertDetailPage({
 
   const alert = await getAlert(alertId);
   if (!alert || alert.project_id !== project.id) notFound();
+
+  // Resolve the related event's user (if any) for a profile link.
+  const relatedEvent = alert.event_id ? await getEvent(alert.event_id) : null;
+  const uid =
+    relatedEvent && relatedEvent.project_id === project.id
+      ? eventUserId(relatedEvent.payload)
+      : null;
+  const appUser = uid ? await findAppUserByExternalId(project.id, uid) : null;
 
   const fmt = (iso: string | null) =>
     iso
@@ -106,6 +116,19 @@ export default async function AlertDetailPage({
                 {alert.rule_id ?? "—"}
               </dd>
             </div>
+            {appUser && (
+              <div>
+                <dt className="text-[13px] text-muted">User</dt>
+                <dd className="mt-1">
+                  <Link
+                    href={`/app/${project.id}/users/${appUser.id}`}
+                    className="text-sm text-accent hover:text-fg"
+                  >
+                    {appUser.email ?? appUser.external_id}
+                  </Link>
+                </dd>
+              </div>
+            )}
           </dl>
           <AlertStatusButtons
             alertId={alert.id}
