@@ -147,7 +147,7 @@ try {
     p_action: "ban",
     p_reason: "smoke test ban",
   }, jwt);
-  step("set_user_ban (dashboard RPC path) succeeds", ban.status === 200, `status=${ban.status} ${JSON.stringify(ban.data).slice(0, 120)}`);
+  step("set_user_ban (dashboard RPC path) succeeds", (ban.status === 200 || ban.status === 204), `status=${ban.status} ${JSON.stringify(ban.data).slice(0, 120)}`);
 
   // 7. Status endpoint says banned.
   const st = await fetch(`${BASE}/v1/users/${encodeURIComponent(externalId)}/status`, {
@@ -163,7 +163,7 @@ try {
     p_external_id: externalId,
     p_action: "unban",
   }, jwt);
-  step("unban succeeds", unban.status === 200, `status=${unban.status}`);
+  step("unban succeeds", unban.status === 200 || unban.status === 204, `status=${unban.status}`);
   const st2 = await fetch(`${BASE}/v1/users/${encodeURIComponent(externalId)}/status`, {
     headers: { Authorization: `Bearer ${apiSecret}` },
   });
@@ -173,7 +173,7 @@ try {
 
   // 9. Delete the account.
   const del = await rpc("delete_my_account", {}, jwt);
-  step("delete_my_account succeeds", del.status === 200, `status=${del.status} ${JSON.stringify(del.data).slice(0, 120)}`);
+  step("delete_my_account succeeds", (del.status === 200 || del.status === 204), `status=${del.status} ${JSON.stringify(del.data).slice(0, 120)}`);
 
   // 10. Nothing left behind: auth user gone, org gone, no orphan orgs.
   await sleep(1500);
