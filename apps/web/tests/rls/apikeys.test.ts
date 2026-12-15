@@ -1,13 +1,11 @@
 import { afterAll, describe, expect, it } from "vitest";
 import {
   adminCreateUser,
-  adminDeleteUser,
+  cleanupTestUsers,
   dbQuery,
   rest,
   rpc,
-  serviceKey,
   signIn,
-  SUPABASE_URL,
   uniqueEmail,
 } from "./helpers";
 
@@ -58,32 +56,8 @@ function errText(data: unknown): string {
   return String(data);
 }
 
-function svcHeaders() {
-  return {
-    apikey: serviceKey(),
-    Authorization: `Bearer ${serviceKey()}`,
-    "Content-Type": "application/json",
-  };
-}
-
 afterAll(async () => {
-  if (createdUserIds.length === 0) return;
-  const ids = createdUserIds.map((id) => `"${id}"`).join(",");
-  const members = await fetch(
-    `${SUPABASE_URL}/rest/v1/org_members?user_id=in.(${ids})&select=org_id`,
-    { headers: svcHeaders() },
-  );
-  const rows = (await members.json()) as { org_id: string }[];
-  const orgIds = [...new Set(rows.map((r) => r.org_id))];
-  if (orgIds.length > 0) {
-    await fetch(
-      `${SUPABASE_URL}/rest/v1/organizations?id=in.(${orgIds.map((o) => `"${o}"`).join(",")})`,
-      { method: "DELETE", headers: svcHeaders() },
-    );
-  }
-  for (const id of createdUserIds) {
-    await adminDeleteUser(id).catch(() => {});
-  }
+  await cleanupTestUsers(createdUserIds);
 });
 
 describe("API key foundation (remote dev project)", () => {

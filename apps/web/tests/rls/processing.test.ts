@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import {
   adminCreateUser,
-  adminDeleteUser,
+  cleanupTestUsers,
   rest,
   rpc,
   serviceKey,
@@ -30,7 +30,7 @@ function svcHeaders() {
 }
 
 afterAll(async () => {
-  for (const id of createdUserIds) await adminDeleteUser(id).catch(() => {});
+  await cleanupTestUsers(createdUserIds);
 });
 
 describe("event processing + rate limit (remote dev)", () => {

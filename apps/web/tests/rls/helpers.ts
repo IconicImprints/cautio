@@ -149,6 +149,47 @@ export async function adminDeleteUser(id: string): Promise<void> {
   });
 }
 
+/**
+ * Removes test users AND their organizations. Orgs are deleted first
+ * (cascading members/projects/etc.) via the service role while the
+ * org_members rows still exist to find them; deleting the auth user
+ * first would orphan the org. Also sweeps any zero-member orgs the
+ * users belonged to, so a partially-failed run cannot leak "My
+ * workspace" shells.
+ */
+export async function cleanupTestUsers(userIds: string[]): Promise<void> {
+  if (userIds.length === 0) return;
+  const svc = {
+    apikey: serviceKey(),
+    Authorization: `Bearer ${serviceKey()}`,
+    "Content-Type": "application/json",
+  };
+  const ids = userIds.map((id) => `"${id}"`).join(",");
+  const members = await fetch(
+    `${SUPABASE_URL}/rest/v1/org_members?user_id=in.(${ids})&select=org_id`,
+    { headers: svc },
+  );
+  const rows = (await members.json()) as { org_id: string }[];
+  const orgIds = [...new Set(rows.map((r) => r.org_id))];
+  if (orgIds.length > 0) {
+    await fetch(
+      `${SUPABASE_URL}/rest/v1/organizations?id=in.(${orgIds.map((o) => `"${o}"`).join(",")})`,
+      { method: "DELETE", headers: svc },
+    );
+  }
+  // Sweep recently-created zero-member orgs: covers orgs whose member
+  // rows were already cascade-deleted by an earlier partial cleanup.
+  // Restricted to the last 6h so pre-existing empty orgs are untouched.
+  dbQuery(
+    `delete from public.organizations o
+     where not exists (select 1 from public.org_members m where m.org_id = o.id)
+       and o.created_at > now() - interval '6 hours'`,
+  );
+  for (const id of userIds) {
+    await adminDeleteUser(id).catch(() => {});
+  }
+}
+
 export async function signIn(
   email: string,
   password: string,

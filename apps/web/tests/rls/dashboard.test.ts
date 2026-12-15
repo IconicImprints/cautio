@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import {
   adminCreateUser,
-  adminDeleteUser,
+  cleanupTestUsers,
   dbQuery,
   rest,
   rpc,
@@ -57,23 +57,7 @@ function svcHeaders() {
 }
 
 afterAll(async () => {
-  if (createdUserIds.length === 0) return;
-  const ids = createdUserIds.map((id) => `"${id}"`).join(",");
-  const members = await fetch(
-    `${SUPABASE_URL}/rest/v1/org_members?user_id=in.(${ids})&select=org_id`,
-    { headers: svcHeaders() },
-  );
-  const rows = (await members.json()) as { org_id: string }[];
-  const orgIds = [...new Set(rows.map((r) => r.org_id))];
-  if (orgIds.length > 0) {
-    await fetch(
-      `${SUPABASE_URL}/rest/v1/organizations?id=in.(${orgIds.map((o) => `"${o}"`).join(",")})`,
-      { method: "DELETE", headers: svcHeaders() },
-    );
-  }
-  for (const id of createdUserIds) {
-    await adminDeleteUser(id).catch(() => {});
-  }
+  await cleanupTestUsers(createdUserIds);
 });
 
 describe("dashboard RPCs (remote dev project)", () => {
