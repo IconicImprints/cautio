@@ -79,9 +79,10 @@ export function Tabs({
               aria-labelledby={`${idPrefix}-tab-${t.id}`}
               hidden={!equalHeight && !isActive}
               aria-hidden={equalHeight && !isActive ? true : undefined}
+              inert={equalHeight && !isActive ? true : undefined}
               className={
                 equalHeight
-                  ? `col-start-1 row-start-1${isActive ? "" : " invisible"}`
+                  ? ["col-start-1", "row-start-1", isActive ? "" : "invisible"].join(" ")
                   : "mt-5"
               }
             >

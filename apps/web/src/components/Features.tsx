@@ -78,7 +78,7 @@ function Mini({ art }: { art: string }) {
     case "enforcement":
       return (
         <div className="w-full max-w-[320px] space-y-2 px-6 text-center">
-          <p className={`${mono} text-muted`}>your app asks Cautio:</p>
+          <p className={`${mono} text-fg/60`}>your app asks Cautio:</p>
           <p className={`${mono} text-fg`}>GET /v1/users/user_8f3a/status</p>
           <p className={`${mono} text-ok`}>{'→ {"banned": true}'}</p>
           <p className={`${mono} text-warn`}>{"→ deny()"}</p>

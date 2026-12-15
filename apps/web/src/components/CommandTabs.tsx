@@ -5,7 +5,7 @@ import { CopyButton } from "@/components/ui/CopyButton";
 import { Tabs, type TabItem } from "@/components/ui/Tabs";
 
 const preClass =
-  "code-soft-wrap rounded-md bg-raised px-4 py-3 font-mono text-[13px] leading-relaxed text-fg";
+  "code-soft-wrap rounded-md bg-raised px-4 py-3 font-mono text-[12.5px] leading-[1.5] text-fg";
 
 const items: TabItem[] = [
   {
@@ -24,28 +24,29 @@ const items: TabItem[] = [
     id: "sdk",
     label: "SDK",
     content: (
-      <>
-        <div className="flex items-start gap-3">
-          <pre title={sdkSnippet} className={`${preClass} min-w-0 flex-1`}>
-            <code>{sdkSnippet}</code>
-          </pre>
-          <CopyButton text={sdkSnippet} label="Copy snippet" />
-        </div>
-        <p className="mt-3 text-[13px] text-muted">
-          SDK publishing at launch. The REST API is the contract.
-        </p>
-      </>
+      <div className="flex items-start gap-3">
+        <pre title={sdkSnippet} className={`${preClass} min-w-0 flex-1`}>
+          <code>{sdkSnippet}</code>
+        </pre>
+        <CopyButton text={sdkSnippet} label="Copy snippet" />
+      </div>
     ),
   },
 ];
 
 export function CommandTabs() {
   return (
-    <Tabs
-      items={items}
-      label="Integration examples"
-      idPrefix="cmd"
-      equalHeight
-    />
+    <div data-command-tabs>
+      <Tabs
+        items={items}
+        label="Integration examples"
+        idPrefix="cmd"
+        equalHeight
+      />
+      <p className="mt-3 text-[12px] leading-relaxed text-muted">
+        Server-side only. Keys start with cau_ · REST uses $API and $KEY ·
+        SDK: npm i @cautio/sdk
+      </p>
+    </div>
   );
 }

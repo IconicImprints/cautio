@@ -1,4 +1,5 @@
 import { CommandTabs } from "./CommandTabs";
+import { FitBox } from "./FitBox";
 import { Reveal } from "./Reveal";
 
 const mediaEvents = [
@@ -19,6 +20,7 @@ const sevDot: Record<string, string> = {
 function MediaWindow() {
   return (
     <div
+      data-media-window
       aria-hidden="true"
       className="w-[min(560px,100%)] overflow-hidden rounded-[10px] border border-line bg-panel"
     >
@@ -74,20 +76,23 @@ export function Integration() {
     <section className="border-b border-line">
       <div className="mx-auto max-w-[1320px] px-6 py-16 md:px-10 md:py-24">
         <Reveal>
-          <div className="border border-line md:grid md:grid-cols-[1fr_2fr]">
+          <div className="border border-line lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
             {/* left: copy + tabs */}
-            <div className="flex min-w-0 flex-col justify-end p-6 md:p-10">
+            <div className="flex min-w-0 flex-col justify-center p-6 lg:p-10">
               <h2 className="text-[20px] font-normal leading-[1.3] tracking-[-0.02em]">
                 <span className="block text-fg">One endpoint, any stack.</span>
                 <span className="block text-muted">Add it to your server.</span>
               </h2>
-              <div className="mt-8">
+              <div className="mt-6">
                 <CommandTabs />
               </div>
             </div>
 
             {/* right: media panel */}
-            <div className="relative min-w-0 overflow-hidden border-t border-line bg-[linear-gradient(160deg,#C9CEC8,#B7BDB4)] md:border-l md:border-t-0">
+            <div
+              data-media-panel
+              className="relative flex min-h-0 flex-col overflow-hidden border-t border-line bg-[linear-gradient(160deg,#C9CEC8,#B7BDB4)] lg:border-l lg:border-t-0"
+            >
               <svg
                 className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.06]"
                 aria-hidden="true"
@@ -103,12 +108,17 @@ export function Integration() {
                 </filter>
                 <rect width="100%" height="100%" filter="url(#cautio-noise)" />
               </svg>
-              <div className="relative flex min-h-[420px] items-center justify-center p-8 md:min-h-[560px]">
-                <div className="md:ml-[6%]">
-                  <MediaWindow />
+              <div className="relative flex min-h-0 flex-1 items-center justify-center p-6 lg:p-8">
+                <div className="w-full max-w-[560px]">
+                  <div className="hidden lg:block">
+                    <MediaWindow />
+                  </div>
+                  <FitBox className="h-[228px] w-full lg:hidden">
+                    <MediaWindow />
+                  </FitBox>
                 </div>
               </div>
-              <p className="relative pb-5 text-center text-[13px] text-[#3c3f3a]">
+              <p className="relative px-5 pb-4 text-center text-[13px] text-[#3c3f3a]">
                 Illustration with example data
               </p>
             </div>

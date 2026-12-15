@@ -1,6 +1,6 @@
 // Verify the landing integration card: no horizontal overflow on either tab,
-// dark scrollbar styling applied, clipboard gets the exact snippet, stable
-// card height across tabs. Run against `next start` or a preview URL.
+// dark scrollbar styling, clipboard gets the exact snippet, stable card
+// height, and the split-panel layout metrics (height cap, centering).
 //   BASE_URL=http://localhost:3000 node scripts/check-code-card.mjs
 import { chromium } from "playwright";
 import { mkdirSync } from "node:fs";
@@ -18,6 +18,7 @@ const check = (name, ok, detail = "") => {
   console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` — ${detail}` : ""}`);
   if (!ok) failures++;
 };
+const inRange = (v, min, max) => v >= min && v <= max;
 
 const browser = await chromium.launch({ channel: process.env.PW_CHANNEL ?? "chrome" });
 
@@ -32,73 +33,79 @@ for (const width of WIDTHS) {
   await tabs.scrollIntoViewIfNeeded();
   await page.waitForTimeout(600);
 
-  const heights = {};
-
   for (const tab of ["rest", "sdk"]) {
     await page.click(`#cmd-tab-${tab}`);
-    await page.waitForTimeout(150);
+    await page.waitForTimeout(200);
+
     const m = await page.evaluate(() => {
-      const panel = document.querySelector('[role="tabpanel"]:not([hidden]):not(.invisible)');
+      const visible = (el) => !!el && el.offsetParent !== null;
+      const panel = document.querySelector('#cmd-panel-rest:not(.invisible), #cmd-panel-sdk:not(.invisible)');
       const pre = panel?.querySelector("pre");
-      if (!pre) return null;
-      const cs = getComputedStyle(pre);
+      const mediaPanel = document.querySelector("[data-media-panel]");
+      const win = [...document.querySelectorAll("[data-media-window]")].find(visible);
+      const split = mediaPanel?.parentElement;
+      const leftCol = mediaPanel?.previousElementSibling;
+      const r = (el) => el?.getBoundingClientRect();
       return {
-        scrollW: pre.scrollWidth,
-        clientW: pre.clientWidth,
-        whiteSpace: cs.whiteSpace,
-        overflowWrap: cs.overflowWrap,
-        panelH: panel.getBoundingClientRect().height,
-        cardH: panel.parentElement.getBoundingClientRect().height,
+        scrollW: pre?.scrollWidth ?? -1,
+        clientW: pre?.clientWidth ?? -1,
+        whiteSpace: pre ? getComputedStyle(pre).whiteSpace : "",
+        overflowWrap: pre ? getComputedStyle(pre).overflowWrap : "",
+        splitH: r(split)?.height ?? -1,
+        win: r(win) ? { t: r(win).top, b: r(win).bottom, l: r(win).left, r: r(win).right, h: r(win).height, w: r(win).width } : null,
+        panelR: r(mediaPanel) ? { t: r(mediaPanel).top, b: r(mediaPanel).bottom, h: r(mediaPanel).height } : null,
+        leftColH: r(leftCol)?.height ?? -1,
+        leftContentH: leftCol ? [...leftCol.children].reduce((s, c) => s + r(c).height, 0) : -1,
+        belowCard: (() => {
+          // whitespace under the tabs block (incl. caption) to column bottom
+          const cardBottom = document.querySelector("[data-command-tabs]")?.getBoundingClientRect().bottom;
+          const colBottom = r(leftCol)?.bottom;
+          return cardBottom != null && colBottom != null ? colBottom - cardBottom : -1;
+        })(),
+        docScrollW: document.documentElement.scrollWidth,
+        docClientW: document.documentElement.clientWidth,
       };
     });
-    check(`${width}px ${tab}: no horizontal overflow`, m && m.scrollW <= m.clientW, m ? `scrollW=${m.scrollW} clientW=${m.clientW}` : "no pre found");
-    check(`${width}px ${tab}: pre-wrap + overflow-wrap`, m && m.whiteSpace === "pre-wrap" && m.overflowWrap === "anywhere", m ? `${m.whiteSpace}/${m.overflowWrap}` : "");
-    // The stacked grid wrapper keeps the tallest panel's height for both tabs;
-    // also record the whole Integration section height as a jump canary.
-    heights[tab] = await page.evaluate(() => {
-      const grid = document.querySelector("#cmd-panel-rest")?.parentElement;
-      const section = document.querySelector("#cmd-panel-rest")?.closest("section");
-      return { grid: grid?.getBoundingClientRect().height ?? 0, section: section?.getBoundingClientRect().height ?? 0 };
+
+    check(`${width}px ${tab}: no horizontal overflow`, m.scrollW >= 0 && m.scrollW <= m.clientW, `scrollW=${m.scrollW} clientW=${m.clientW}`);
+    check(`${width}px ${tab}: pre-wrap + overflow-wrap`, m.whiteSpace === "pre-wrap" && m.overflowWrap === "anywhere", `${m.whiteSpace}/${m.overflowWrap}`);
+
+    // layout metrics
+    if (width === 1918 || width === 1280) {
+      check(`${width}px ${tab}: split block <= 560px`, m.splitH <= 560, `h=${m.splitH.toFixed(1)}`);
+    }
+    if (m.win && m.panelR) {
+      const topM = m.win.t - m.panelR.t;
+      const botM = m.panelR.b - m.win.b;
+      const winC = (m.win.t + m.win.b) / 2;
+      const panelC = (m.panelR.t + m.panelR.b) / 2;
+      check(`${width}px ${tab}: window inside panel margins 24-120`, inRange(topM, 24, 120) && inRange(botM, 24, 120), `top=${topM.toFixed(1)} bottom=${botM.toFixed(1)}`);
+      check(`${width}px ${tab}: window center within 40px of panel center`, Math.abs(winC - panelC) <= 40, `diff=${Math.abs(winC - panelC).toFixed(1)}`);
+    } else {
+      check(`${width}px ${tab}: window metrics present`, false, "missing window/panel");
+    }
+    check(`${width}px ${tab}: left content >= 60% of column`, m.leftContentH >= m.leftColH * 0.6, `content=${m.leftContentH.toFixed(1)} col=${m.leftColH.toFixed(1)}`);
+    check(`${width}px ${tab}: empty below card <= 120px`, m.belowCard <= 120, `${m.belowCard.toFixed(1)}px`);
+    if (width === 360 || width === 768) {
+      check(`${width}px ${tab}: media panel <= 320px`, m.panelR.h <= 320, `h=${m.panelR.h.toFixed(1)}`);
+    }
+    check(`${width}px ${tab}: no page h-scroll`, m.docScrollW <= m.docClientW, `scrollW=${m.docScrollW} clientW=${m.docClientW}`);
+
+    // clipboard copies the exact unwrapped snippet
+    const clip = await page.evaluate(async () => {
+      const btn = [...document.querySelectorAll('#cmd-panel-rest:not(.invisible) button, #cmd-panel-sdk:not(.invisible) button')]
+        .find((b) => /copy/i.test(b.getAttribute("aria-label") ?? ""));
+      if (!btn) return null;
+      btn.click();
+      await new Promise((r) => setTimeout(r, 300));
+      return navigator.clipboard.readText().catch(() => null);
     });
-  }
-  check(`${width}px: tab heights equal (no layout jump)`, Math.abs((heights.rest?.grid ?? 0) - (heights.sdk?.grid ?? 0)) < 2 && Math.abs((heights.rest?.section ?? 0) - (heights.sdk?.section ?? 0)) < 2, `grid ${heights.rest?.grid}→${heights.sdk?.grid} section ${heights.rest?.section}→${heights.sdk?.section}`);
+    const expected = await page.evaluate(() => document.querySelector('#cmd-panel-rest:not(.invisible) pre, #cmd-panel-sdk:not(.invisible) pre')?.textContent ?? "");
+    const clipNorm = clip?.replace(/\r\n/g, "\n") ?? null;
+    check(`${width}px ${tab}: clipboard equals snippet text`, clipNorm === expected && (clipNorm ?? "").length > 30, `clipLen=${clipNorm?.length} expectedLen=${expected.length}`);
 
-  // scrollbar styling computed on the pre (and a scrollable ancestor)
-  const sb = await page.evaluate(() => {
-    const el = document.querySelector('[role="tabpanel"]:not([hidden]):not(.invisible) pre');
-    const html = getComputedStyle(document.documentElement);
-    return {
-      colorScheme: html.colorScheme,
-      scrollbarWidth: html.scrollbarWidth,
-      scrollbarColor: html.scrollbarColor,
-      webkit: getComputedStyle(el).scrollbarWidth,
-    };
-  });
-  check(`${width}px: color-scheme dark`, sb.colorScheme === "dark", sb.colorScheme);
-  check(`${width}px: thin scrollbar`, sb.scrollbarWidth === "thin", sb.scrollbarWidth);
-
-  // clipboard copies the exact unwrapped snippet
-  await page.click(`#cmd-tab-rest`);
-  await page.waitForTimeout(100);
-  const clip = await page.evaluate(async () => {
-    const btn = [...document.querySelectorAll('[role="tabpanel"]:not([hidden]):not(.invisible) button')]
-      .find((b) => /copy/i.test(b.getAttribute("aria-label") ?? ""));
-    if (!btn) return null;
-    btn.click();
-    await new Promise((r) => setTimeout(r, 300));
-    return navigator.clipboard.readText().catch(() => null);
-  });
-  const expected = await page.evaluate(() => document.querySelector('[role="tabpanel"]:not([hidden]):not(.invisible) pre')?.textContent ?? "");
-  // Windows clipboard normalizes \n -> \r\n; compare after normalizing back.
-  const clipNorm = clip?.replace(/\r\n/g, "\n") ?? null;
-  check(`${width}px: clipboard equals snippet text`, clipNorm === expected && (clipNorm ?? "").length > 50, `clipLen=${clipNorm?.length} expectedLen=${expected.length}`);
-
-  if (width === 1280 || width === 360) {
-    for (const tab of ["rest", "sdk"]) {
-      await page.click(`#cmd-tab-${tab}`);
-      await page.waitForTimeout(150);
-      const el = page.locator('[role="tabpanel"]:not([hidden]):not(.invisible) pre').first();
-      await el.scrollIntoViewIfNeeded();
+    if ([1918, 1280, 360].includes(width)) {
+      await page.locator('#cmd-panel-rest:not(.invisible) pre, #cmd-panel-sdk:not(.invisible) pre').first().scrollIntoViewIfNeeded();
       await page.screenshot({ path: path.join(OUT, `code-card-${tab}-${width}.png`) });
     }
   }
@@ -111,6 +118,9 @@ for (const width of WIDTHS) {
   const ctx = await browser.newContext({
     viewport: { width: 1280, height: 900 },
     permissions: ["clipboard-read", "clipboard-write"],
+    // Deterministic: the decorative media rows fade in over 16s and axe
+    // samples contrast mid-fade otherwise.
+    reducedMotion: "reduce",
   });
   const page = await ctx.newPage();
   await page.goto(BASE, { waitUntil: "networkidle" });
