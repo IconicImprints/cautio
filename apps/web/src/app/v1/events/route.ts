@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
+import { after } from "next/server";
 import { apiError, methodNotAllowed } from "@/lib/api/errors";
 import { ingestEventSchema } from "@/lib/api/events-schema";
 import { parseApiKey } from "@/lib/api/key-format";
 import { verifySignature } from "@/lib/api/signing";
 import { createSupabaseAnonClient } from "@/lib/supabase/anon";
-import { ingestEvent } from "@/lib/api/events";
+import { ingestEvent, IngestRpcError } from "@/lib/api/events";
+import { runWorker } from "@/lib/worker/run";
 
 // Requests may optionally carry X-Cautio-Timestamp + X-Cautio-Signature
 // (HMAC-SHA256 over "POST\n/v1/events\n<ts>\n<sha256(body)>" keyed by the API
@@ -90,19 +92,81 @@ export async function POST(request: Request) {
     return apiError(400, "bad_request", "Invalid event payload.");
   }
 
+  // Size guard before the DB: payload <=64KB, source <=16KB serialized —
+  // same limits enforced inside public.ingest_event.
+  const payloadSize = JSON.stringify(parsed.data.payload ?? {}).length;
+  const sourceSize = JSON.stringify(parsed.data.source ?? {}).length;
+  if (payloadSize > 65_536 || sourceSize > 16_384) {
+    return apiError(413, "payload_too_large", "Event payload too large.");
+  }
+
+  let result;
   try {
-    const result = await ingestEvent(key.prefix, key.secret, parsed.data);
-    if (result.unauthorized) {
-      return apiError(401, "unauthorized", "Invalid API key.");
+    result = await ingestEvent(key.prefix, key.secret, parsed.data);
+  } catch (e) {
+    if (e instanceof IngestRpcError) {
+      const msg = e.message;
+      if (msg.includes("insufficient_scope")) {
+        return apiError(403, "insufficient_scope", "API key lacks the ingest scope.");
+      }
+      if (msg.includes("payload_too_large")) {
+        return apiError(413, "payload_too_large", "Event payload too large.");
+      }
+      if (
+        msg.includes("invalid_event_type") ||
+        msg.includes("invalid_severity")
+      ) {
+        return apiError(400, "bad_request", "Invalid event payload.");
+      }
     }
-    return Response.json(
-      { event_id: result.eventId, deduplicated: result.eventId === null },
-      { status: 202, headers: { "Cache-Control": "no-store" } },
-    );
-  } catch {
     // Never leak internals; the secret is not logged anywhere.
     return apiError(500, "internal_error", "Ingestion failed.");
   }
+  if (result.unauthorized) {
+    return apiError(401, "unauthorized", "Invalid API key.");
+  }
+
+  // Process this project's pending events inline, after the response is
+  // sent. Best-effort: never blocks or fails the 202. The scheduled sweep
+  // (/api/internal/worker) remains the backstop.
+  if (result.eventId) {
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (supabaseUrl && serviceKey) {
+      after(async () => {
+        try {
+          const lookup = await fetch(
+            `${supabaseUrl}/rest/v1/security_events?id=eq.${result.eventId}&select=project_id&limit=1`,
+            { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` } },
+          );
+          const rows = (await lookup.json()) as { project_id: string }[];
+          const projectId = rows?.[0]?.project_id;
+          if (!projectId) return;
+          const stats = await runWorker({
+            supabaseUrl,
+            serviceKey,
+            batchSize: 50,
+            maxBatches: 1,
+            timeBudgetMs: 8_000,
+            projectId,
+            recordRun: false,
+            retentionApply: false,
+            log: (m) => console.error(`[inline-worker] ${m}`),
+          });
+          if (stats.error) console.error(`[inline-worker] error: ${stats.error}`);
+        } catch (e) {
+          console.error(
+            `[inline-worker] failed: ${e instanceof Error ? e.message.slice(0, 200) : "unknown"}`,
+          );
+        }
+      });
+    }
+  }
+
+  return Response.json(
+    { event_id: result.eventId, deduplicated: result.eventId === null },
+    { status: 202, headers: { "Cache-Control": "no-store" } },
+  );
 }
 
 const notAllowed = () => methodNotAllowed("POST");

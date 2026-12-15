@@ -5,6 +5,8 @@ export type ApiErrorCode =
   | "not_found"
   | "method_not_allowed"
   | "rate_limited"
+  | "insufficient_scope"
+  | "payload_too_large"
   | "internal_error";
 
 export function apiError(

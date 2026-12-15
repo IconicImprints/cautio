@@ -11,6 +11,8 @@ export const instant = false;
 interface StatusData {
   api: string;
   ingest_pending: number;
+  oldest_pending_at: string | null;
+  oldest_pending_age_seconds: number | null;
   worker_last_run_at: string | null;
   worker_last_status: string;
   worker_last_claimed: number;
@@ -46,6 +48,10 @@ export default async function StatusPage() {
 
   const workerOk = status?.worker_last_status === "operational";
   const pending = status?.ingest_pending ?? 0;
+  const oldestAge = status?.oldest_pending_age_seconds ?? null;
+  // Inline processing handles the common case; a pending event older than
+  // 10 minutes means the queue is genuinely stuck.
+  const queueStale = oldestAge !== null && oldestAge > 600;
 
   return (
     <main className="mx-auto w-full max-w-2xl px-4 py-16 sm:px-6">
@@ -76,7 +82,7 @@ export default async function StatusPage() {
                     ? "Degraded"
                     : "No runs yet"
             }
-            tone={!status ? "warn" : workerOk ? "ok" : "bad"}
+            tone={!status ? "warn" : workerOk && !queueStale ? "ok" : "bad"}
           />
           <StatusRow
             label="Notifications"
@@ -107,7 +113,20 @@ export default async function StatusPage() {
           <StatusRow
             label="Pending events"
             value={String(pending)}
-            tone={pending > 500 ? "warn" : "ok"}
+            tone={pending > 500 || queueStale ? "warn" : "ok"}
+          />
+          <StatusRow
+            label="Oldest pending event"
+            value={
+              oldestAge === null
+                ? "None"
+                : oldestAge < 60
+                  ? `${oldestAge}s ago`
+                  : oldestAge < 3600
+                    ? `${Math.floor(oldestAge / 60)}m ago`
+                    : `${Math.floor(oldestAge / 3600)}h ago`
+            }
+            tone={queueStale ? "bad" : "ok"}
           />
           <StatusRow
             label="Failed events (24h)"

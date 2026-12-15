@@ -36,6 +36,7 @@ describe("static security scans", () => {
     // server (never bundled to the client) may read SUPABASE_SERVICE_ROLE_KEY.
     const ALLOWLIST = new Set([
       path.join("app", "api", "internal", "worker", "route.ts"),
+      path.join("app", "v1", "events", "route.ts"),
     ]);
     const offenders: string[] = [];
     for (const file of walk(srcRoot)) {

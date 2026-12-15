@@ -23,6 +23,10 @@ export interface WorkerOptions {
   timeBudgetMs?: number;
   /** When true, run bounded retention purges after event processing. */
   retentionApply?: boolean;
+  /** Restrict claiming to one project's pending events (inline processing). */
+  projectId?: string;
+  /** Write a worker_runs row. Disable for high-frequency inline runs. */
+  recordRun?: boolean;
   log?: (msg: string) => void;
 }
 
@@ -582,6 +586,7 @@ export async function runWorker(opts: WorkerOptions): Promise<WorkerStats> {
       if (Date.now() - started > budget) break;
       const events = await client.rpc<EventRow[]>("claim_security_events", {
         p_limit: batch,
+        p_project_id: opts.projectId ?? null,
       });
       if (!events || events.length === 0) break;
       stats.claimed += events.length;
@@ -681,8 +686,9 @@ export async function runWorker(opts: WorkerOptions): Promise<WorkerStats> {
     stats.error = e instanceof Error ? e.message.slice(0, 500) : "worker_error";
   } finally {
     stats.durationMs = Date.now() - started;
-    try {
-      await client.insert("worker_runs", {
+    if (opts.recordRun !== false) {
+      try {
+        await client.insert("worker_runs", {
         started_at: new Date(started).toISOString(),
         finished_at: new Date().toISOString(),
         claimed: stats.claimed,
@@ -692,9 +698,10 @@ export async function runWorker(opts: WorkerOptions): Promise<WorkerStats> {
         notifications_sent: stats.notificationsSent,
         notifications_failed: stats.notificationsFailed,
         error: stats.error ?? null,
-      });
-    } catch {
-      /* monitoring must never break processing */
+        });
+      } catch {
+        /* monitoring must never break processing */
+      }
     }
   }
   return stats;
