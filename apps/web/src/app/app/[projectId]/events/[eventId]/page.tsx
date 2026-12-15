@@ -20,7 +20,7 @@ function JsonBlock({ label, value }: { label: string; value: unknown }) {
   return (
     <div>
       <h3 className="text-[13px] font-medium text-muted">{label}</h3>
-      <pre className="mt-2 overflow-x-auto rounded-md border border-line bg-base p-3 font-mono text-[12px] text-fg">
+      <pre className="code-soft-wrap mt-2 rounded-md border border-line bg-base p-3 font-mono text-[12px] text-fg">
         {JSON.stringify(value, null, 2)}
       </pre>
     </div>
