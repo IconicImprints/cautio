@@ -97,6 +97,9 @@ async function cleanup() {
 // --- browser helpers ---------------------------------------------------------
 const browser = await chromium.launch({ channel: process.env.PW_CHANNEL ?? "chrome" });
 async function newPage(opts = {}) {
+  if (process.env.VERCEL_BYPASS) {
+    opts.extraHTTPHeaders = { ...opts.extraHTTPHeaders, "x-vercel-protection-bypass": process.env.VERCEL_BYPASS };
+  }
   const ctx = await browser.newContext(opts);
   return { ctx, page: await ctx.newPage() };
 }
@@ -177,9 +180,7 @@ try {
     await page.waitForURL(/\/login\?next=/, { timeout: 15000 });
     check("sign out -> /app redirects to /login?next=", page.url().includes("next="));
 
-    u.projectId = projectId;
-    await ctx.close();
-    globalThis.__happy = u;
+    globalThis.__happy = { projectId };
   });
 
   // ============================ LOGIN =======================================
@@ -221,8 +222,11 @@ try {
     await page.fill('input[name="password"]', PW);
     await page.fill('input[name="confirmPassword"]', PW);
     await page.click('button[type="submit"]');
-    await page.waitForSelector('div[role="alert"]', { timeout: 15000 });
-    const msg = await page.textContent('div[role="alert"]');
+    await page.waitForFunction(
+      () => [...document.querySelectorAll('div[role="alert"]')].some((e) => e.textContent.trim().length > 0),
+      { timeout: 15000 },
+    );
+    const msg = (await page.$$eval('div[role="alert"]', (els) => els.map((e) => e.textContent))).find((t) => t.trim());
     check("existing email -> neutral message", /couldn't create that account/i.test(msg ?? ""), msg ?? "");
     check("stays on /signup (no session leaked)", page.url().includes("/signup"));
     await ctx.close();
@@ -299,7 +303,7 @@ try {
       await page.fill('input[name="email"]', u.email);
       await page.fill('input[name="password"]', PW);
       await page.click('button[type="submit"]');
-      await page.waitForURL(/localhost:3000\/(app|onboarding)/, { timeout: 15000 });
+      await page.waitForURL(/\/(app|onboarding)/, { timeout: 15000 });
       check(`next=${next.slice(0, 30)} -> same origin`, page.url().startsWith(BASE), page.url());
       await ctx.close();
     }
@@ -390,6 +394,10 @@ try {
     await page.click('button[type="submit"]');
     await page.waitForURL(/\/(onboarding|verify-email)/, { timeout: 20000 });
     check("no-JS signup works", true);
+
+    // The signup left a session; drop it so /login and /forgot-password
+    // render their forms instead of redirecting to /app.
+    await ctx.clearCookies();
 
     // login wrong creds -> generic message rendered server-side
     await page.goto(`${BASE}/login`);
