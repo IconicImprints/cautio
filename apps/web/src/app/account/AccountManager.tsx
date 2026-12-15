@@ -27,7 +27,7 @@ export function AccountManager({ email }: { email: string }) {
 
   return (
     <Card>
-      <h2 className="text-base font-medium text-critical">Danger zone</h2>
+      <h2 className="text-base font-medium text-crit">Danger zone</h2>
       <p className="mt-1 text-sm text-muted">
         Permanently deletes your account, all projects you solely own, and
         every event, key, rule, alert and webhook inside them. This cannot be
@@ -68,7 +68,7 @@ export function AccountManager({ email }: { email: string }) {
             </Field>
           </div>
           {error && (
-            <p className="mt-2 text-sm text-critical" role="alert">
+            <p className="mt-2 text-sm text-crit" role="alert">
               {error}
             </p>
           )}

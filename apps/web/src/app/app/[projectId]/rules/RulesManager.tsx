@@ -6,10 +6,147 @@ import type { DetectionRule } from "@/lib/api/rules";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/Dialog";
-import { Input, Textarea } from "@/components/ui/inputs";
+import { Input, Select } from "@/components/ui/inputs";
 import { Badge } from "@/components/ui/Badge";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { EmptyState } from "@/components/ui/States";
+
+const KNOWN_EVENT_TYPES = ["auth.login_failed", "auth.login_success"];
+
+const SEVERITY_OPTIONS = [
+  { value: "warning", label: "Warning" },
+  { value: "critical", label: "Critical" },
+  { value: "info", label: "Info" },
+] as const;
+
+/** Human label for a source./payload. dotted path. */
+function friendlyPath(path: string): string {
+  if (path === "payload.user_id" || path === "payload.userId") return "user";
+  if (path === "payload.ip" || path === "source.ip") return "IP address";
+  return path;
+}
+
+/** One-sentence description of what a stored rule does. */
+export function describeRule(rule: DetectionRule): string {
+  const c = (rule.config ?? {}) as Record<string, unknown>;
+  const num = (v: unknown, d: number) =>
+    typeof v === "number" && Number.isFinite(v) ? v : d;
+  const str = (v: unknown) => (typeof v === "string" && v ? v : null);
+  const eventType = str(c.event_type) ?? "any event";
+  const windowMin = num(c.window_minutes, 15);
+  const threshold = num(c.threshold, 5);
+
+  if (rule.type === "event_threshold") {
+    const groupBy = str(c.group_by);
+    const scope = groupBy
+      ? ` for the same ${friendlyPath(groupBy)}`
+      : " across the project";
+    return `Alert when ${threshold} or more ${eventType} events happen within ${windowMin} minutes${scope}.`;
+  }
+  if (rule.type === "distinct_field_threshold") {
+    const field = str(c.field);
+    return `Alert when ${threshold} or more different ${field ? friendlyPath(field) : "field"} values appear in ${eventType} events within ${windowMin} minutes.`;
+  }
+  return `Custom rule type “${rule.type}”.`;
+}
+
+type Kind = "repeated" | "distinct";
+
+interface GuidedState {
+  kind: Kind;
+  eventType: string;
+  threshold: string;
+  windowMinutes: string;
+  severity: string;
+  /** For repeated: "" = whole project, else a source./payload. path. */
+  groupBy: string;
+  /** For distinct: the field whose distinct values are counted. */
+  field: string;
+  customGroup: string;
+  customField: string;
+}
+
+const CUSTOM = "__custom__";
+const GROUP_OPTIONS = [
+  { value: "", label: "the whole project" },
+  { value: "payload.user_id", label: "the same user" },
+  { value: "payload.ip", label: "the same IP address" },
+  { value: CUSTOM, label: "a custom field…" },
+];
+const FIELD_OPTIONS = [
+  { value: "payload.ip", label: "IP address (payload.ip)" },
+  { value: "payload.user_id", label: "User ID (payload.user_id)" },
+  { value: CUSTOM, label: "a custom field…" },
+];
+
+function stateFromRule(rule?: DetectionRule): GuidedState {
+  const base: GuidedState = {
+    kind: "repeated",
+    eventType: "",
+    threshold: "5",
+    windowMinutes: "10",
+    severity: "warning",
+    groupBy: "",
+    field: "payload.ip",
+    customGroup: "",
+    customField: "",
+  };
+  if (!rule) return base;
+  const c = (rule.config ?? {}) as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  const num = (v: unknown, d: string) =>
+    typeof v === "number" && Number.isFinite(v) ? String(v) : d;
+  const kind: Kind =
+    rule.type === "distinct_field_threshold" ? "distinct" : "repeated";
+  const groupBy = str(c.group_by);
+  const field = str(c.field);
+  return {
+    ...base,
+    kind,
+    eventType: str(c.event_type),
+    threshold: num(c.threshold, "5"),
+    windowMinutes: num(c.window_minutes, "10"),
+    severity: ["info", "warning", "critical"].includes(str(c.severity))
+      ? str(c.severity)
+      : "warning",
+    groupBy:
+      kind === "repeated"
+        ? GROUP_OPTIONS.some((o) => o.value === groupBy)
+          ? groupBy
+          : groupBy
+            ? CUSTOM
+            : ""
+        : "",
+    customGroup: kind === "repeated" && groupBy && !GROUP_OPTIONS.some((o) => o.value === groupBy) ? groupBy : "",
+    field:
+      kind === "distinct"
+        ? FIELD_OPTIONS.some((o) => o.value === field)
+          ? field
+          : field
+            ? CUSTOM
+            : "payload.ip"
+        : "payload.ip",
+    customField: kind === "distinct" && field && !FIELD_OPTIONS.some((o) => o.value === field) ? field : "",
+  };
+}
+
+/** Build the stored rule type + config JSON from the guided fields. */
+function configFromState(s: GuidedState): { type: string; config: Record<string, unknown> } {
+  const config: Record<string, unknown> = {
+    threshold: Number(s.threshold),
+    window_minutes: Number(s.windowMinutes),
+    severity: s.severity,
+  };
+  if (s.eventType.trim()) config.event_type = s.eventType.trim();
+  if (s.kind === "repeated") {
+    const group = s.groupBy === CUSTOM ? s.customGroup.trim() : s.groupBy;
+    if (group) config.group_by = group;
+    return { type: "event_threshold", config };
+  }
+  const field = s.field === CUSTOM ? s.customField.trim() : s.field;
+  config.field = field;
+  return { type: "distinct_field_threshold", config };
+}
 
 function RuleForm({
   projectId,
@@ -23,6 +160,7 @@ function RuleForm({
   const [state, formAction, pending] = useActionState(saveRuleAction, {
     status: "idle" as const,
   });
+  const [g, setG] = useState<GuidedState>(() => stateFromRule(rule));
   const alertRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -30,10 +168,16 @@ function RuleForm({
     if (state.status === "success") onDone();
   }, [state, onDone]);
 
+  const { type, config } = configFromState(g);
+  const set = <K extends keyof GuidedState>(k: K, v: GuidedState[K]) =>
+    setG((prev) => ({ ...prev, [k]: v }));
+
   return (
     <form action={formAction} className="flex flex-col gap-4" noValidate>
       <input type="hidden" name="project_id" value={projectId} />
       {rule && <input type="hidden" name="rule_id" value={rule.id} />}
+      <input type="hidden" name="type" value={type} />
+      <input type="hidden" name="config" value={JSON.stringify(config)} />
       {state.status === "error" && state.message && (
         <div
           ref={alertRef}
@@ -58,26 +202,149 @@ function RuleForm({
         maxLength={80}
         error={state.fieldErrors?.name}
       />
+      <Select
+        id="rule-kind"
+        label="What should trigger this rule?"
+        value={g.kind}
+        onChange={(e) => set("kind", e.target.value as Kind)}
+      >
+        <option value="repeated">
+          Repeated events — too many of the same kind of event
+        </option>
+        <option value="distinct">
+          Many different values — too many distinct values of one field
+        </option>
+      </Select>
+
       <Input
-        id="rule-type"
-        name="type"
-        label="Rule type"
-        hint="A label for the detection, e.g. repeated_failed_logins."
-        defaultValue={rule?.type}
-        required
+        id="rule-event-type"
+        name="event_type_display"
+        label="Event type"
+        hint="The type your app sends, e.g. auth.login_failed. Leave empty to watch all events."
+        list="known-event-types"
+        value={g.eventType}
+        onChange={(e) => set("eventType", e.target.value)}
         maxLength={120}
-        error={state.fieldErrors?.type}
-      />
-      <Textarea
-        id="rule-config"
-        name="config"
-        label="Config (JSON, optional)"
-        hint="Inert configuration stored as JSON — it is never executed."
-        rows={4}
-        defaultValue={rule ? JSON.stringify(rule.config, null, 2) : "{}"}
-        className="font-mono text-[13px]"
         error={state.fieldErrors?.config}
       />
+      <datalist id="known-event-types">
+        {KNOWN_EVENT_TYPES.map((t) => (
+          <option key={t} value={t} />
+        ))}
+      </datalist>
+
+      {g.kind === "repeated" ? (
+        <>
+          <div className="flex flex-wrap gap-3">
+            <Input
+              id="rule-count"
+              label="Alert when at least this many events happen"
+              type="number"
+              min={2}
+              max={1000}
+              value={g.threshold}
+              onChange={(e) => set("threshold", e.target.value)}
+              required
+            />
+            <Input
+              id="rule-window"
+              label="Within this many minutes"
+              type="number"
+              min={1}
+              max={1440}
+              value={g.windowMinutes}
+              onChange={(e) => set("windowMinutes", e.target.value)}
+              required
+            />
+          </div>
+          <Select
+            id="rule-group"
+            label="Count events for"
+            hint="Choose what must be the same for events to count together."
+            value={g.groupBy}
+            onChange={(e) => set("groupBy", e.target.value)}
+          >
+            {GROUP_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </Select>
+          {g.groupBy === CUSTOM && (
+            <Input
+              id="rule-group-custom"
+              label="Field path"
+              hint="A dotted path into the event, e.g. payload.user_id or source.ip."
+              placeholder="payload.user_id"
+              value={g.customGroup}
+              onChange={(e) => set("customGroup", e.target.value)}
+              maxLength={120}
+            />
+          )}
+        </>
+      ) : (
+        <>
+          <Select
+            id="rule-field"
+            label="Watch which field?"
+            value={g.field}
+            onChange={(e) => set("field", e.target.value)}
+          >
+            {FIELD_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </Select>
+          {g.field === CUSTOM && (
+            <Input
+              id="rule-field-custom"
+              label="Field path"
+              hint="A dotted path into the event, e.g. payload.ip or source.user_agent."
+              placeholder="payload.ip"
+              value={g.customField}
+              onChange={(e) => set("customField", e.target.value)}
+              maxLength={120}
+            />
+          )}
+          <div className="flex flex-wrap gap-3">
+            <Input
+              id="rule-distinct-count"
+              label="Alert when at least this many different values appear"
+              type="number"
+              min={2}
+              max={1000}
+              value={g.threshold}
+              onChange={(e) => set("threshold", e.target.value)}
+              required
+            />
+            <Input
+              id="rule-distinct-window"
+              label="Within this many minutes"
+              type="number"
+              min={1}
+              max={1440}
+              value={g.windowMinutes}
+              onChange={(e) => set("windowMinutes", e.target.value)}
+              required
+            />
+          </div>
+        </>
+      )}
+
+      <Select
+        id="rule-severity"
+        label="Alert severity"
+        value={g.severity}
+        onChange={(e) => set("severity", e.target.value)}
+      >
+        {SEVERITY_OPTIONS.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </Select>
+
       <label className="flex items-center gap-2 text-sm text-fg">
         <input
           type="checkbox"
@@ -87,7 +354,7 @@ function RuleForm({
         />
         Enabled
       </label>
-      <div className="flex gap-3">
+      <div className="flex flex-wrap gap-3">
         <Button type="submit" size="sm" loading={pending} aria-busy={pending}>
           {rule ? "Save changes" : "Create rule"}
         </Button>
@@ -162,8 +429,7 @@ export function RulesManager({
           <Table caption="Detection rules">
             <THead>
               <tr>
-                <TH>Name</TH>
-                <TH>Type</TH>
+                <TH>Rule</TH>
                 <TH>Status</TH>
                 <TH>Updated</TH>
                 <TH>
@@ -174,8 +440,12 @@ export function RulesManager({
             <TBody>
               {rules.map((r) => (
                 <TR key={r.id}>
-                  <TD className="font-medium">{r.name}</TD>
-                  <TD className="font-mono text-[13px] text-muted">{r.type}</TD>
+                  <TD>
+                    <span className="font-medium">{r.name}</span>
+                    <span className="mt-0.5 block text-[13px] text-muted">
+                      {describeRule(r)}
+                    </span>
+                  </TD>
                   <TD>
                     <Badge tone={r.enabled ? "success" : "neutral"}>
                       {r.enabled ? "enabled" : "disabled"}

@@ -9,7 +9,8 @@
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
-    "test:rls": "vitest run --config vitest.rls.config.ts"
+    "test:rls": "vitest run --config vitest.rls.config.ts",
+    "smoke:live": "node scripts/smoke-live.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",

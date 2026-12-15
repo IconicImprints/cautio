@@ -103,7 +103,7 @@ export function NotificationsManager({
           </div>
         )}
         {state.status === "error" && (
-          <p className="mt-3 text-sm text-critical" role="alert">{state.message}</p>
+          <p className="mt-3 text-sm text-crit" role="alert">{state.message}</p>
         )}
 
         <form action={formAction} className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
@@ -118,7 +118,7 @@ export function NotificationsManager({
               aria-describedby={state.fieldErrors?.url ? "wh-url-err" : undefined}
             />
             {state.fieldErrors?.url && (
-              <p id="wh-url-err" className="mt-1 text-sm text-critical">{state.fieldErrors.url}</p>
+              <p id="wh-url-err" className="mt-1 text-sm text-crit">{state.fieldErrors.url}</p>
             )}
           </Field>
           <Button type="submit" disabled={pending}>
@@ -226,10 +226,10 @@ export function NotificationsManager({
               {prefsPending ? "Saving…" : "Save settings"}
             </Button>
             {prefsState.status === "success" && (
-              <span className="text-sm text-success">{prefsState.message}</span>
+              <span className="text-sm text-ok">{prefsState.message}</span>
             )}
             {prefsState.status === "error" && (
-              <span className="text-sm text-critical">{prefsState.message}</span>
+              <span className="text-sm text-crit">{prefsState.message}</span>
             )}
           </div>
         </form>
@@ -285,10 +285,10 @@ export function NotificationsManager({
               {myPending ? "Saving…" : "Save my preferences"}
             </Button>
             {myState.status === "success" && (
-              <span className="text-sm text-success">{myState.message}</span>
+              <span className="text-sm text-ok">{myState.message}</span>
             )}
             {myState.status === "error" && (
-              <span className="text-sm text-critical">{myState.message}</span>
+              <span className="text-sm text-crit">{myState.message}</span>
             )}
           </div>
         </form>

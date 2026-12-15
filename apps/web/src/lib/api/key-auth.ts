@@ -9,6 +9,13 @@ const RATE_LIMIT = 60;
 const PREFIX_LIMIT = 600;
 const RATE_WINDOW_SECONDS = 60;
 
+export interface BucketLimits {
+  /** Requests per minute per full API key. */
+  keyLimit?: number;
+  /** Requests per minute per key prefix (all secrets under one prefix). */
+  prefixLimit?: number;
+}
+
 export function extractApiKey(request: Request): string | null {
   const auth = request.headers.get("authorization");
   if (auth?.toLowerCase().startsWith("bearer ")) {
@@ -24,7 +31,10 @@ export function extractApiKey(request: Request): string | null {
 export async function authenticateApiKey(
   request: Request,
   bucketPrefix: string,
+  limits: BucketLimits = {},
 ): Promise<ParsedApiKey | Response> {
+  const keyLimit = limits.keyLimit ?? RATE_LIMIT;
+  const prefixLimit = limits.prefixLimit ?? PREFIX_LIMIT;
   const key = parseApiKey(extractApiKey(request));
   if (!key) {
     return apiError(401, "unauthorized", "Invalid API key.");
@@ -36,8 +46,8 @@ export async function authenticateApiKey(
     .digest("hex")
     .slice(0, 24);
   for (const [bucket, limit] of [
-    [`${bucketPrefix}:prefix:${key.prefix}`, PREFIX_LIMIT],
-    [`${bucketPrefix}:key:${key.prefix}:${secretHash}`, RATE_LIMIT],
+    [`${bucketPrefix}:prefix:${key.prefix}`, prefixLimit],
+    [`${bucketPrefix}:key:${key.prefix}:${secretHash}`, keyLimit],
   ] as const) {
     const { data: rl, error: rlError } = await supabase.rpc("rate_limit_hit", {
       p_key: bucket,

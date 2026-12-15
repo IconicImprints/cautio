@@ -4,8 +4,11 @@ TypeScript SDK for sending security events to Cautio (`POST /v1/events`).
 
 ## Install
 
+The package is not on npm yet. Install the prerelease tarball from the
+GitHub release:
+
 ```bash
-npm install @cautio/sdk
+npm install https://github.com/IconicImprints/cautio/releases/download/sdk-v0.1.0/cautio-sdk-0.1.0.tgz
 ```
 
 ## Usage
@@ -36,6 +39,23 @@ await cautio.events.ingest({
 | `timeoutMs` | `10000` | Per-request timeout. |
 | `maxRetries` | `2` | Retries only transport errors and 5xx — never 4xx. |
 | `signRequests` | `true` | HMAC-SHA256 request signing (`X-Cautio-Timestamp`, `X-Cautio-Signature`). |
+| `statusTimeoutMs` | `2000` | Timeout for user status checks only. |
+| `failClosed` | `false` | When true, status-check failures count as banned. |
+| `onError` | — | Called with the error when a status check fails. |
+
+## Users & bans
+
+```ts
+const status = await cautio.users.getStatus("user_123");
+await cautio.users.sync({ externalId: "user_123", email: "u@x.test" });
+const banned = await cautio.isBanned("user_123"); // boolean
+```
+
+Status checks **fail open** by default: if Cautio is unreachable, rate
+limited or slower than `statusTimeoutMs`, `isBanned` returns `false`.
+Set `failClosed: true` to treat those failures as banned — safer against
+abuse, but everyone is blocked during a Cautio outage. `users.sync`
+always throws on failure.
 
 ## Errors
 

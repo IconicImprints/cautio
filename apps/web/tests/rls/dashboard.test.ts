@@ -120,8 +120,10 @@ describe("dashboard RPCs (remote dev project)", () => {
       expect(errText(bad.data)).toContain("invalid_rule");
     }
 
-    // B sees none of A's rules; cannot update or delete them.
-    const bRules = (await rest("detection_rules", { jwt: b.jwt })).data as unknown[];
+    // B sees none of A's rules (B's own project has its own default rule);
+    // cannot update or delete them.
+    const bRules = (await rest(`detection_rules?project_id=eq.${projectA}`, { jwt: b.jwt }))
+      .data as unknown[];
     expect(bRules).toHaveLength(0);
     const bUpd = await rpc(
       "update_detection_rule",
@@ -157,17 +159,18 @@ describe("dashboard RPCs (remote dev project)", () => {
       enabled: boolean;
       config: Record<string, unknown>;
     }[];
-    expect(rules).toHaveLength(1);
-    expect(rules[0]).toMatchObject({
-      name: "Repeated failures v2",
-      enabled: false,
-    });
-    expect(rules[0]!.config.threshold).toBe(10);
+    // projectA also has its auto-seeded default rule.
+    const mine = rules.filter((r) => r.name === "Repeated failures v2");
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ enabled: false });
+    expect(mine[0]!.config.threshold).toBe(10);
 
     const del = await rpc("delete_detection_rule", { p_rule_id: ruleId }, a.jwt);
     expect([200, 204]).toContain(del.status);
-    const after = (await rest("detection_rules", { jwt: a.jwt })).data as unknown[];
-    expect(after).toHaveLength(0);
+    const after = (await rest("detection_rules", { jwt: a.jwt })).data as {
+      name: string;
+    }[];
+    expect(after.filter((r) => r.name === "Repeated failures v2")).toHaveLength(0);
 
     // Audit trail exists.
     const orgs = (await rest("organizations", { jwt: a.jwt })).data as {

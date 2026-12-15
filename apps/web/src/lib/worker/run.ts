@@ -243,7 +243,8 @@ function windowStats(
   event: EventRow,
   windowMinutes: number,
   field: string | null,
-): { typeCount: number; distinctCount: number } {
+  groupField: string | null = null,
+): { typeCount: number; distinctCount: number; maxGroupCount: number } {
   const t = new Date(event.occurred_at).getTime();
   const lo = t - windowMinutes * 60_000;
   const inWindow = rows.filter((r) => {
@@ -268,7 +269,30 @@ function windowStats(
     }
     distinctCount = values.size;
   }
-  return { typeCount: inWindow.length, distinctCount };
+  // Per-group counting for event_threshold + group_by: events missing the
+  // group field are skipped (they cannot form a "same X" cluster).
+  let maxGroupCount = 0;
+  if (groupField) {
+    const groups = new Map<string, number>();
+    for (const r of inWindow) {
+      const fake: SecurityEventLike = {
+        id: event.id,
+        project_id: event.project_id,
+        type: event.type,
+        severity: event.severity,
+        occurred_at: event.occurred_at,
+        source: (r.source ?? {}) as Record<string, unknown>,
+        payload: (r.payload ?? {}) as Record<string, unknown>,
+      };
+      const v = extractField(fake, groupField);
+      if (v == null) continue;
+      groups.set(v, (groups.get(v) ?? 0) + 1);
+    }
+    for (const n of groups.values()) {
+      if (n > maxGroupCount) maxGroupCount = n;
+    }
+  }
+  return { typeCount: inWindow.length, distinctCount, maxGroupCount };
 }
 
 async function processEvent(
@@ -288,6 +312,7 @@ async function processEvent(
       event,
       cfg.windowMinutes,
       cfg.kind === "distinct_field_threshold" ? cfg.field! : null,
+      cfg.kind === "event_threshold" ? (cfg.groupBy ?? null) : null,
     );
 
     const match = evaluateRule(rule, event, stats);

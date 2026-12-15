@@ -563,22 +563,69 @@ describe("HTTP API routes", () => {
     expect(res.status).toBe(401);
   });
 
-  it("rate limits the status route per key", async () => {
+  it("status route has its own 600/key + 3000/prefix bucket", async () => {
     const u = await makeUser("rl");
     const projectId = await makeProject(u, "Rl");
     const key = await makeKey(u, projectId);
 
-    const results = await Promise.all(
-      Array.from({ length: 65 }, (_, i) =>
-        statusGET(req(`/v1/users/u-${i}/status`, key.secret), {
-          params: Promise.resolve({ externalId: `u-${i}` }),
-        }),
-      ),
+    // Bucket keys mirror authenticateApiKey: prefix bucket first, then key.
+    const { createHash } = await import("node:crypto");
+    const secretHash = createHash("sha256")
+      .update(key.secret)
+      .digest("hex")
+      .slice(0, 24);
+    const prefixBucket = `users-status:prefix:${key.prefix}`;
+    const keyBucket = `users-status:key:${key.prefix}:${secretHash}`;
+
+    // Seed both buckets at hits-1 so the next request lands exactly on
+    // the limit boundary (window_start is set by the RPC itself).
+    await rpc("rate_limit_hit", {
+      p_key: prefixBucket,
+      p_limit: 10000,
+      p_window_seconds: 60,
+    });
+    await rpc("rate_limit_hit", {
+      p_key: keyBucket,
+      p_limit: 10000,
+      p_window_seconds: 60,
+    });
+    dbQuery(
+      `update public.rate_limit_buckets set hits = 2999 where bucket_key = '${prefixBucket}';
+       update public.rate_limit_buckets set hits = 599 where bucket_key = '${keyBucket}';`,
     );
-    const statuses = results.map((r) => r.status);
-    expect(statuses.filter((s) => s === 200).length).toBeGreaterThan(0);
-    expect(statuses).toContain(429);
-    const limited = results.find((r) => r.status === 429)!;
-    expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
+
+    // Request 1: prefix hit 3000 (allowed, <=3000), key hit 600 (allowed).
+    const first = await statusGET(req(`/v1/users/u/status`, key.secret), {
+      params: Promise.resolve({ externalId: "u" }),
+    });
+    expect(first.status).toBe(200);
+
+    // Request 2: prefix hit 3001 -> 429 from the PREFIX bucket.
+    const second = await statusGET(req(`/v1/users/u/status`, key.secret), {
+      params: Promise.resolve({ externalId: "u" }),
+    });
+    expect(second.status).toBe(429);
+    expect(Number(second.headers.get("retry-after"))).toBeGreaterThan(0);
+
+    // Reset the prefix bucket, push the key bucket to its limit: the next
+    // status call must 429 on the KEY bucket (600/min).
+    dbQuery(
+      `delete from public.rate_limit_buckets where bucket_key = '${prefixBucket}';
+       update public.rate_limit_buckets set hits = 600 where bucket_key = '${keyBucket}';`,
+    );
+    const third = await statusGET(req(`/v1/users/u/status`, key.secret), {
+      params: Promise.resolve({ externalId: "u" }),
+    });
+    expect(third.status).toBe(429);
+
+    // users/sync uses the separate "users" bucket (60/600) — the saturated
+    // users-status buckets must not affect it.
+    const sync = await syncPOST(
+      req("/v1/users/sync", key.secret, {
+        method: "POST",
+        body: JSON.stringify({ external_id: "u-sync-check" }),
+      }),
+    );
+    expect(sync.status).toBe(200);
   });
 });
