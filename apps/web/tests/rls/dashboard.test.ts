@@ -89,8 +89,8 @@ describe("dashboard RPCs (remote dev project)", () => {
       {
         p_project_id: projectA,
         p_name: "Repeated failures",
-        p_type: "repeated_failed_logins",
-        p_config: { threshold: 5 },
+        p_type: "event_threshold",
+        p_config: { event_type: "auth.login_failed", threshold: 5, window_minutes: 10 },
         p_enabled: true,
       },
       a.jwt,
@@ -160,8 +160,8 @@ describe("dashboard RPCs (remote dev project)", () => {
       {
         p_rule_id: ruleId,
         p_name: "Repeated failures v2",
-        p_type: "repeated_failed_logins",
-        p_config: { threshold: 10 },
+        p_type: "event_threshold",
+        p_config: { event_type: "auth.login_failed", threshold: 10, window_minutes: 10 },
         p_enabled: false,
       },
       a.jwt,

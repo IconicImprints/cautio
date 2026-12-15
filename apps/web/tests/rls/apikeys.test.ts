@@ -144,15 +144,20 @@ describe("API key foundation (remote dev project)", () => {
     expect(key.prefix).toBe(key.secret.slice(0, 12));
     expect(key.scopes).toEqual(["ingest"]);
 
-    // The stored row must not contain the plaintext secret.
-    const rows = (await rest("api_keys", { jwt: u.jwt })).data as {
+    // The stored row must not contain the plaintext secret. secret_hash is
+    // column-revoked from authenticated, so select it explicitly safe cols.
+    const rows = (await rest(
+      "api_keys?select=id,org_id,project_id,name,prefix,scopes,created_by,created_at,expires_at,revoked_at,last_used_at",
+      { jwt: u.jwt },
+    )).data as {
       prefix: string;
-      secret_hash: string;
     }[];
     expect(rows).toHaveLength(1);
     expect(rows[0]!.prefix).toBe(key.prefix);
-    expect(rows[0]!.secret_hash).not.toContain(key.secret);
-    expect(rows[0]!.secret_hash).toMatch(/^\$2[aby]\$/);
+
+    // secret_hash itself must be unreadable.
+    const hashAttempt = await rest("api_keys?select=secret_hash", { jwt: u.jwt });
+    expect(Array.isArray(hashAttempt.data)).toBe(false);
 
     // A second key gets a different secret.
     const res2 = await rpc(
@@ -257,14 +262,14 @@ describe("API key foundation (remote dev project)", () => {
     });
     expect(dup.data).toBeNull();
 
-    // read-scoped key cannot ingest.
+    // read-scoped key cannot ingest: insufficient_scope, not a fake dedupe.
     const noScope = await rpc("ingest_event", {
       p_prefix: readOnly.prefix,
       p_secret: readOnly.secret,
       p_type: "x",
       p_severity: "info",
     });
-    expect(noScope.data).toBeNull();
+    expect(errText(noScope.data)).toContain("insufficient_scope");
 
     // Invalid severity rejected with a clean error.
     const badSev = await rpc("ingest_event", {
@@ -329,7 +334,12 @@ describe("API key foundation (remote dev project)", () => {
     });
 
     for (const table of NEW_TABLES) {
-      const res = await rest(table, { jwt: b.jwt });
+      // api_keys.secret_hash is column-revoked: select explicit safe cols.
+      const q =
+        table === "api_keys"
+          ? "api_keys?select=id,org_id,project_id,name,prefix,scopes,created_by,created_at,expires_at,revoked_at,last_used_at"
+          : table;
+      const res = await rest(q, { jwt: b.jwt });
       expect(
         Array.isArray(res.data) ? res.data.length : -1,
         `${table} visible to B`,
@@ -337,7 +347,7 @@ describe("API key foundation (remote dev project)", () => {
     }
 
     // B cannot revoke A's key (key_not_found or not_org_member).
-    const keyRow = (await rest("api_keys", { jwt: a.jwt })).data as {
+    const keyRow = (await rest("api_keys?select=id", { jwt: a.jwt })).data as {
       id: string;
     }[];
     const rev = await rpc("revoke_api_key", { p_key_id: keyRow[0]!.id }, b.jwt);
@@ -443,6 +453,19 @@ describe("API key foundation (remote dev project)", () => {
       }
       expect(g.privilege_type).toBe("SELECT");
     }
-    expect(grants.filter((g) => g.grantee === "authenticated")).toHaveLength(4);
+    // api_keys uses column-level grants (secret_hash excluded), so it does
+    // not appear in role_table_grants; the other three tables do.
+    expect(grants.filter((g) => g.grantee === "authenticated")).toHaveLength(3);
+
+    // Column privileges: authenticated may read safe api_keys columns but
+    // never secret_hash.
+    const cols = dbQuery(
+      `select column_name, privilege_type
+       from information_schema.column_privileges
+       where table_schema = 'public' and table_name = 'api_keys'
+         and grantee = 'authenticated'`,
+    ) as { column_name: string; privilege_type: string }[];
+    expect(cols.some((c) => c.column_name === "secret_hash")).toBe(false);
+    expect(cols.some((c) => c.column_name === "prefix")).toBe(true);
   });
 });

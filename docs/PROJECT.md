@@ -104,10 +104,23 @@ MIT.
 - Auth config lives in `supabase/config.toml` and is pushed with
   `supabase config push`: site_url `https://cautio-web.vercel.app`,
   redirect allowlist (localhost + production + team `*.vercel.app`
-  previews), email confirmations required, double_confirm_changes,
+  previews), email confirmations TEMPORARILY DISABLED (see below),
+  double_confirm_changes,
   secure_password_change, anonymous sign-ins off, no OAuth, min password
   length 10 with letters+digits, email max_frequency 60s, OTP 3600s,
   refresh rotation on, JWT 3600s.
+- Email confirmations are DISABLED as of 2026-12-15: Supabase's default
+  SMTP is rate-limited (~2 emails/hour), which blocked real signups.
+  `auth.email.enable_confirmations = false` in config.toml; signup now
+  returns a session immediately and lands on /onboarding. TRADEOFF:
+  with confirmations off, Supabase reveals existing emails — the signup
+  action maps every auth failure to one neutral message ("We couldn't
+  create that account. If you already have one, log in."). RE-ENABLE:
+  set `enable_confirmations = true` in supabase/config.toml, run
+  `supabase config push`, and restore the `data.session ? /onboarding :
+  /verify-email` branch already kept in `app/signup/actions.ts`; the
+  /verify-email page, pending-email cookie and /auth/confirm flow are
+  dormant but intact. Password reset is unaffected.
 - Custom confirmation/recovery email templates exist in
   `supabase/templates/` but are NOT yet declared in config.toml: the free
   tier rejects template pushes with the default email provider. They are
@@ -243,11 +256,14 @@ MIT.
   TS check reject localhost/private IP literals/internal TLDs/credentials
   at write time; delivery re-checks DNS resolution and every resolved IP
   must be public. `redirect: "error"` prevents redirect-based bypass.
-- Email: minimal SMTP client (`src/lib/notifications/smtp.ts`) driven by
-  `CAUTIO_SMTP_URL` (smtp:// or smtps://) + `CAUTIO_EMAIL_FROM` +
-  `CAUTIO_ALERT_EMAIL_TO`. Unset → deliveries recorded `skipped`/
-  `smtp_not_configured`; nothing is faked. Per-user email prefs are a
-  later phase.
+- Email: DISABLED until SMTP exists (migration 20261215020000). The
+  worker only enqueues `channel='email'` deliveries when
+  `CAUTIO_SMTP_URL` + `CAUTIO_EMAIL_FROM` are set; otherwise leftover
+  email deliveries finalize as `skipped` and alerts go by webhook only.
+  The notifications UI hides email preferences when SMTP is absent.
+  Minimal SMTP client (`src/lib/notifications/smtp.ts`) +
+  `CAUTIO_ALERT_EMAIL_TO` fallback are ready for when SMTP is
+  configured; nothing is faked.
 - Request signing: optional `X-Cautio-Timestamp` + `X-Cautio-Signature`
   on `/v1/events`; HMAC-SHA256 over `POST\n/v1/events\n<ts>\n<sha256(body)>`
   keyed by the API secret, ±300s window, timing-safe compare. Unsigned

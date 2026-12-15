@@ -228,7 +228,14 @@ enable_signup = true
 # addresses. If disabled, only the new email is required to confirm.
 double_confirm_changes = true
 # If enabled, users need to confirm their email address before signing in.
-enable_confirmations = true
+# TEMPORARILY DISABLED (2026-12-15): Supabase's default SMTP is rate-limited
+# (~2 emails/hour) which blocks real signups. With confirmations off, signup
+# returns a session immediately and existing emails are revealed by the
+# "User already registered" error — the signup action maps that to one
+# neutral message. Re-enable: set this back to true and push config; the
+# /verify-email page, pending-email cookie and /auth/confirm flow are kept
+# dormant for exactly this.
+enable_confirmations = false
 # If enabled, users will need to reauthenticate or have logged in recently to change their password.
 secure_password_change = true
 # Controls the minimum amount of time that must pass before sending another signup confirmation or password reset email.

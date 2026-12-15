@@ -34,6 +34,10 @@ export default async function NotificationsPage({
     .maybeSingle();
   if (!project) notFound();
 
+  const emailEnabled = Boolean(
+    process.env.CAUTIO_SMTP_URL && process.env.CAUTIO_EMAIL_FROM,
+  );
+
   const [webhooks, prefs, settings, deliveries, myPrefs] = await Promise.all([
     listWebhooks(project.id),
     listNotificationPrefs(project.id),
@@ -46,7 +50,8 @@ export default async function NotificationsPage({
     <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6">
       <h1 className="text-xl font-medium text-fg">Notifications</h1>
       <p className="mt-1 text-sm text-muted">
-        Webhook endpoints and email preferences for alerts in this project.
+        Webhook endpoints for alerts in this project. Email alerts are
+        available once SMTP is configured.
       </p>
       <div className="mt-6">
         <NotificationsManager
@@ -56,6 +61,7 @@ export default async function NotificationsPage({
           settings={settings}
           deliveries={deliveries}
           myPrefs={myPrefs}
+          emailEnabled={emailEnabled}
         />
       </div>
     </div>

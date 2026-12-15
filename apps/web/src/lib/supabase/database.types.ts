@@ -790,7 +790,7 @@ export type Database = {
     Functions: {
       api_key_scopes_valid: { Args: { p_scopes: string[] }; Returns: boolean }
       claim_security_events: {
-        Args: { p_limit: number }
+        Args: { p_limit: number; p_project_id?: string }
         Returns: {
           api_key_id: string | null
           attempts: number
@@ -850,7 +850,16 @@ export type Database = {
         Returns: Json
       }
       delete_detection_rule: { Args: { p_rule_id: string }; Returns: undefined }
+      delete_my_account: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      delete_project: { Args: { p_project_id: string }; Returns: undefined }
       delete_webhook: { Args: { p_webhook_id: string }; Returns: undefined }
+      detection_rule_config_valid: {
+        Args: { p_config: Json; p_type: string }
+        Returns: boolean
+      }
       detection_rule_input_valid: {
         Args: { p_config: Json; p_name: string; p_type: string }
         Returns: boolean
@@ -877,6 +886,10 @@ export type Database = {
       rate_limit_hit: {
         Args: { p_key: string; p_limit: number; p_window_seconds: number }
         Returns: Json
+      }
+      rename_project: {
+        Args: { p_name: string; p_project_id: string }
+        Returns: undefined
       }
       revoke_api_key: { Args: { p_key_id: string }; Returns: undefined }
       rotate_webhook_secret: { Args: { p_webhook_id: string }; Returns: string }
