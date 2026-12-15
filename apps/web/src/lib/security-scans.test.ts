@@ -51,4 +51,23 @@ describe("static security scans", () => {
     }
     expect(offenders).toEqual([]);
   });
+
+  it("service-role env is only read by server-only modules", () => {
+    const offenders: string[] = [];
+    for (const file of walk(srcRoot)) {
+      const content = readFileSync(file, "utf8");
+      const rel = path.relative(srcRoot, file);
+      if (/^["']use client["']/.test(content.trimStart())) {
+        if (/service_role|SUPABASE_SERVICE|sb_secret/.test(content)) {
+          offenders.push(`${rel}: "use client" file references service-role secrets`);
+        }
+        continue;
+      }
+      if (/SUPABASE_SERVICE_ROLE_KEY/.test(content) &&
+          !/import\s+["']server-only["']/.test(content)) {
+        offenders.push(`${rel}: missing import "server-only"`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
 });

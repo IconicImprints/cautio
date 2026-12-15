@@ -3,6 +3,7 @@
 // CRON_SECRET env var is set. No other auth is accepted; the route is never
 // publicly useful without the secret. Runs the same core as
 // scripts/process-events.ts.
+import "server-only";
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { runWorker } from "@/lib/worker/run";
