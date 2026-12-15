@@ -312,7 +312,9 @@ describe("API key foundation (remote dev project)", () => {
       const q =
         table === "api_keys"
           ? "api_keys?select=id,org_id,project_id,name,prefix,scopes,created_by,created_at,expires_at,revoked_at,last_used_at"
-          : table;
+          : table === "detection_rules"
+            ? `detection_rules?project_id=eq.${projectA}`
+            : table;
       const res = await rest(q, { jwt: b.jwt });
       expect(
         Array.isArray(res.data) ? res.data.length : -1,

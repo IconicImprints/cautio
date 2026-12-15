@@ -34,6 +34,8 @@ export interface WindowStats {
   typeCount: number;
   /** Distinct values of the configured field in the window (0 if n/a). */
   distinctCount: number;
+  /** Largest per-group count when the rule sets group_by (0 if n/a). */
+  maxGroupCount: number;
 }
 
 const SEVERITIES = new Set(["info", "warning", "critical"]);
@@ -53,8 +55,11 @@ function num(v: unknown, fallback: number, min: number, max: number): number {
  * - `event_threshold`: fires when `threshold` events of `event_type`
  *   (default: the incoming event's own type) occur within
  *   `window_minutes`. Config: { event_type?, window_minutes?, threshold?,
- *   severity? }. Covers repeated failed logins and excessive request
- *   activity (use the relevant event_type).
+ *   severity?, group_by? }. Covers repeated failed logins and excessive
+ *   request activity (use the relevant event_type). When `group_by` is a
+ *   dotted path into source/payload (e.g. "payload.ip"), the threshold is
+ *   evaluated per distinct group value — the rule fires when any single
+ *   group reaches `threshold` (same user / same IP), not project-wide.
  *
  * - `distinct_field_threshold`: fires when `threshold` DISTINCT values of
  *   `field` (a dotted path into source/payload, e.g. "source.ip" or
@@ -74,6 +79,7 @@ export function parseRuleConfig(
       kind: "event_threshold" | "distinct_field_threshold";
       eventType?: string;
       field?: string;
+      groupBy?: string;
       windowMinutes: number;
       threshold: number;
       severity: "info" | "warning" | "critical";
@@ -88,10 +94,19 @@ export function parseRuleConfig(
   const eventType = str(config.event_type);
 
   if (type === "event_threshold") {
+    const groupBy = str(config.group_by);
+    if (
+      groupBy !== undefined &&
+      (!/^[a-zA-Z0-9_.]{1,120}$/.test(groupBy) ||
+        !/^(source|payload)\./.test(groupBy))
+    ) {
+      return { ok: false, reason: "group_by must be a source./payload. dotted path" };
+    }
     return {
       ok: true,
       kind: "event_threshold",
       eventType,
+      groupBy,
       windowMinutes,
       threshold,
       severity,
@@ -148,18 +163,30 @@ export function evaluateRule(
 
   const matched =
     cfg.kind === "event_threshold"
-      ? stats.typeCount >= cfg.threshold
+      ? cfg.groupBy
+        ? stats.maxGroupCount >= cfg.threshold
+        : stats.typeCount >= cfg.threshold
       : stats.distinctCount >= cfg.threshold;
   if (!matched) return null;
 
   const unit =
-    cfg.kind === "event_threshold" ? "matching events" : "distinct values";
+    cfg.kind === "event_threshold"
+      ? cfg.groupBy
+        ? `events for the same ${cfg.groupBy}`
+        : "matching events"
+      : "distinct values";
+  const count =
+    cfg.kind === "event_threshold" && cfg.groupBy
+      ? stats.maxGroupCount
+      : cfg.kind === "event_threshold"
+        ? stats.typeCount
+        : stats.distinctCount;
   return {
     ruleId: rule.id,
     ruleName: rule.name,
     severity: cfg.severity,
     title: `${rule.name}: threshold reached`,
-    message: `${stats.typeCount} ${unit} in ${cfg.windowMinutes}m window (threshold ${cfg.threshold}) for event ${event.type}.`,
+    message: `${count} ${unit} in ${cfg.windowMinutes}m window (threshold ${cfg.threshold}) for event ${event.type}.`,
   };
 }
 

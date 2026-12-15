@@ -15,7 +15,12 @@ export function Table({
 }) {
   return (
     <StickyContext.Provider value={stickyHeader}>
-      <div className="overflow-x-auto rounded-md border border-line">
+      <div
+        className="overflow-x-auto rounded-md border border-line"
+        role="region"
+        aria-label={caption ?? "Data table"}
+        tabIndex={0}
+      >
         <table className="w-full border-collapse text-sm">
           {caption && <caption className="sr-only">{caption}</caption>}
           {children}
@@ -56,7 +61,7 @@ export function TH({
     <th
       scope="col"
       className={`px-4 py-2.5 text-left text-[12px] font-medium text-muted ${
-        isSticky ? "sticky top-0 z-10 bg-panel" : ""
+        isSticky ? "sticky top-0 z-10 bg-panel" : "relative"
       } ${className}`}
     >
       {children}

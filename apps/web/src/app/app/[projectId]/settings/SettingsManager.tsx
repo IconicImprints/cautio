@@ -80,17 +80,17 @@ export function SettingsManager({
           </Button>
         </form>
         {renameState.status === "success" && (
-          <p className="mt-2 text-sm text-success">{renameState.message}</p>
+          <p className="mt-2 text-sm text-ok">{renameState.message}</p>
         )}
         {renameState.status === "error" && (
-          <p className="mt-2 text-sm text-critical" role="alert">
+          <p className="mt-2 text-sm text-crit" role="alert">
             {renameState.message}
           </p>
         )}
       </Card>
 
       <Card>
-        <h2 className="text-base font-medium text-critical">Danger zone</h2>
+        <h2 className="text-base font-medium text-crit">Danger zone</h2>
         <p className="mt-1 text-sm text-muted">
           Deleting this project permanently removes its events, API keys,
           detection rules, webhooks, alerts and notification history. This

@@ -46,21 +46,22 @@ describe("parseRuleConfig", () => {
 
 describe("evaluateRule", () => {
   it("matches when count reaches threshold", () => {
-    const m = evaluateRule(rule(), event, { typeCount: 5, distinctCount: 0 });
+    const m = evaluateRule(rule(), event, { typeCount: 5, distinctCount: 0, maxGroupCount: 0 });
     expect(m?.severity).toBe("warning");
     expect(m?.ruleId).toBe("r1");
   });
 
   it("does not match below threshold, wrong type, or disabled", () => {
-    expect(evaluateRule(rule(), event, { typeCount: 4, distinctCount: 0 })).toBeNull();
+    expect(evaluateRule(rule(), event, { typeCount: 4, distinctCount: 0, maxGroupCount: 0 })).toBeNull();
     expect(
       evaluateRule(rule({ config: { event_type: "other" } }), event, {
         typeCount: 9,
         distinctCount: 0,
+        maxGroupCount: 0,
       }),
     ).toBeNull();
     expect(
-      evaluateRule(rule({ enabled: false }), event, { typeCount: 9, distinctCount: 0 }),
+      evaluateRule(rule({ enabled: false }), event, { typeCount: 9, distinctCount: 0, maxGroupCount: 0 }),
     ).toBeNull();
   });
 
@@ -69,8 +70,44 @@ describe("evaluateRule", () => {
       type: "distinct_field_threshold",
       config: { event_type: "auth.login_failed", field: "source.ip", threshold: 3 },
     });
-    expect(evaluateRule(r, event, { typeCount: 9, distinctCount: 3 })?.severity).toBe("warning");
-    expect(evaluateRule(r, event, { typeCount: 9, distinctCount: 2 })).toBeNull();
+    expect(evaluateRule(r, event, { typeCount: 9, distinctCount: 3, maxGroupCount: 0 })?.severity).toBe("warning");
+    expect(evaluateRule(r, event, { typeCount: 9, distinctCount: 2, maxGroupCount: 0 })).toBeNull();
+  });
+
+  it("event_threshold + group_by fires on maxGroupCount, not typeCount", () => {
+    const r = rule({
+      config: {
+        event_type: "auth.login_failed",
+        threshold: 5,
+        window_minutes: 10,
+        group_by: "payload.ip",
+      },
+    });
+    const c = parseRuleConfig(r.type, r.config);
+    expect(c.ok && c.groupBy).toBe("payload.ip");
+    // 9 project-wide events but spread across IPs: max group = 4 < 5.
+    expect(
+      evaluateRule(r, event, { typeCount: 9, distinctCount: 0, maxGroupCount: 4 }),
+    ).toBeNull();
+    // Same project-wide count, one IP cluster of 5: fires.
+    const m = evaluateRule(r, event, {
+      typeCount: 9,
+      distinctCount: 0,
+      maxGroupCount: 5,
+    });
+    expect(m?.message).toContain("same payload.ip");
+  });
+
+  it("rejects invalid group_by paths", () => {
+    expect(
+      parseRuleConfig("event_threshold", { group_by: "payload.ip; drop" }).ok,
+    ).toBe(false);
+    expect(parseRuleConfig("event_threshold", { group_by: "evil.path" }).ok).toBe(
+      false,
+    );
+    expect(
+      parseRuleConfig("event_threshold", { group_by: "payload.user_id" }).ok,
+    ).toBe(true);
   });
 
   it("extractField resolves source/payload paths", () => {

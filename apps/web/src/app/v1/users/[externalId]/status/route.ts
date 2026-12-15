@@ -22,7 +22,12 @@ export async function GET(
   request: Request,
   { params }: { params: Promise<{ externalId: string }> },
 ) {
-  const auth = await authenticateApiKey(request, "users");
+  // Enforcement checks are high-frequency by design: dedicated bucket at
+  // 600/min per key + 3000/min per prefix, separate from users/sync.
+  const auth = await authenticateApiKey(request, "users-status", {
+    keyLimit: 600,
+    prefixLimit: 3000,
+  });
   if (auth instanceof Response) return auth;
 
   const { externalId } = await params;

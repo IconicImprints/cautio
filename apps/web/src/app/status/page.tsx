@@ -25,7 +25,7 @@ interface StatusData {
 
 function StatusRow({ label, value, tone }: { label: string; value: string; tone?: "ok" | "warn" | "bad" }) {
   const color =
-    tone === "bad" ? "text-critical" : tone === "warn" ? "text-warning" : "text-fg";
+    tone === "bad" ? "text-crit" : tone === "warn" ? "text-warn" : "text-fg";
   return (
     <div className="flex items-center justify-between border-b border-line py-3 last:border-0">
       <span className="text-sm text-muted">{label}</span>

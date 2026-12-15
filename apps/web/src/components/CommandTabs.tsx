@@ -56,7 +56,7 @@ export function CommandTabs() {
         equalHeight
       />
       <p className="mt-3 text-[12px] leading-relaxed text-muted">
-        Server-side only · cau_ keys · SDK: npm i @cautio/sdk
+        Server-side only · cau_ keys · SDK: GitHub prerelease
       </p>
     </div>
   );
