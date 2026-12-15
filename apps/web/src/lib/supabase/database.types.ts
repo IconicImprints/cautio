@@ -175,6 +175,70 @@ export type Database = {
           },
         ]
       }
+      app_users: {
+        Row: {
+          ban_reason: string | null
+          banned_until: string | null
+          created_at: string
+          email: string | null
+          external_id: string
+          first_seen: string
+          id: string
+          last_seen: string
+          notes: string | null
+          org_id: string
+          project_id: string
+          status: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          ban_reason?: string | null
+          banned_until?: string | null
+          created_at?: string
+          email?: string | null
+          external_id: string
+          first_seen?: string
+          id?: string
+          last_seen?: string
+          notes?: string | null
+          org_id: string
+          project_id: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          ban_reason?: string | null
+          banned_until?: string | null
+          created_at?: string
+          email?: string | null
+          external_id?: string
+          first_seen?: string
+          id?: string
+          last_seen?: string
+          notes?: string | null
+          org_id?: string
+          project_id?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "app_users_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "app_users_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       audit_logs: {
         Row: {
           action: string
@@ -324,6 +388,65 @@ export type Database = {
           },
           {
             foreignKeyName: "detection_rules_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      moderation_actions: {
+        Row: {
+          action: string
+          actor_id: string | null
+          app_user_id: string
+          created_at: string
+          expires_at: string | null
+          id: string
+          org_id: string
+          project_id: string
+          reason: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          actor_id?: string | null
+          app_user_id: string
+          created_at?: string
+          expires_at?: string | null
+          id?: string
+          org_id: string
+          project_id: string
+          reason?: string | null
+        }
+        Update: {
+          action?: string
+          actor_id?: string | null
+          app_user_id?: string
+          created_at?: string
+          expires_at?: string | null
+          id?: string
+          org_id?: string
+          project_id?: string
+          reason?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "moderation_actions_app_user_id_fkey"
+            columns: ["app_user_id"]
+            isOneToOne: false
+            referencedRelation: "app_users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "moderation_actions_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "moderation_actions_project_id_fkey"
             columns: ["project_id"]
             isOneToOne: false
             referencedRelation: "projects"
@@ -789,6 +912,10 @@ export type Database = {
     }
     Functions: {
       api_key_scopes_valid: { Args: { p_scopes: string[] }; Returns: boolean }
+      app_user_is_banned: {
+        Args: { p_banned_until: string; p_status: string }
+        Returns: boolean
+      }
       claim_security_events: {
         Args: { p_limit: number; p_project_id?: string }
         Returns: {
@@ -864,6 +991,11 @@ export type Database = {
         Args: { p_config: Json; p_name: string; p_type: string }
         Returns: boolean
       }
+      expire_app_user_bans: { Args: { p_project_id: string }; Returns: number }
+      get_user_status: {
+        Args: { p_external_id: string; p_prefix: string; p_secret: string }
+        Returns: Json
+      }
       ingest_event: {
         Args: {
           p_dedupe_key?: string
@@ -909,6 +1041,20 @@ export type Database = {
         Args: { p_project_id: string; p_retention_days: number }
         Returns: undefined
       }
+      set_user_ban: {
+        Args: {
+          p_action: string
+          p_expires_at?: string
+          p_external_id: string
+          p_project_id: string
+          p_reason?: string
+        }
+        Returns: undefined
+      }
+      set_user_note: {
+        Args: { p_external_id: string; p_note: string; p_project_id: string }
+        Returns: undefined
+      }
       set_user_notification_pref: {
         Args: {
           p_email_enabled: boolean
@@ -925,6 +1071,24 @@ export type Database = {
           p_project_id?: string
         }
         Returns: string
+      }
+      sync_app_user: {
+        Args: {
+          p_email?: string
+          p_external_id: string
+          p_prefix: string
+          p_secret: string
+        }
+        Returns: Json
+      }
+      sync_app_user_from_event: {
+        Args: {
+          p_org_id: string
+          p_payload: Json
+          p_project_id: string
+          p_seen_at: string
+        }
+        Returns: undefined
       }
       update_detection_rule: {
         Args: {

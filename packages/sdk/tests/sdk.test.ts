@@ -115,6 +115,123 @@ describe("request signing", () => {
   });
 });
 
+describe("user status", () => {
+  const BANNED = {
+    external_id: "u-1",
+    status: "banned",
+    banned_until: null,
+    reason: "spam",
+    known: true,
+  };
+  const ACTIVE = {
+    external_id: "u-2",
+    status: "active",
+    banned_until: null,
+    reason: null,
+    known: false,
+  };
+
+  it("isBanned returns true for a banned user and false for active/unknown", async () => {
+    vi.stubGlobal("fetch", mockFetch(200, BANNED));
+    const c = new Cautio({ apiKey: KEY, baseUrl: "http://x.test" });
+    expect(await c.isBanned("u-1")).toBe(true);
+
+    vi.stubGlobal("fetch", mockFetch(200, ACTIVE));
+    expect(await c.isBanned("u-2")).toBe(false);
+  });
+
+  it("users.getStatus maps the API shape and encodes the id", async () => {
+    const f = mockFetch(200, BANNED);
+    vi.stubGlobal("fetch", f);
+    const c = new Cautio({ apiKey: KEY, baseUrl: "http://x.test" });
+    const s = await c.users.getStatus("u/1 x");
+    expect(s).toEqual({
+      externalId: "u-1",
+      status: "banned",
+      bannedUntil: null,
+      reason: "spam",
+      known: true,
+    });
+    expect(f.mock.calls[0]![0]).toBe(
+      "http://x.test/v1/users/u%2F1%20x/status",
+    );
+    expect((f.mock.calls[0]![1] as RequestInit).method).toBe("GET");
+  });
+
+  it("fails open on errors: returns not-banned and reports via onError", async () => {
+    const onError = vi.fn();
+    vi.stubGlobal(
+      "fetch",
+      mockFetch(401, { error: { code: "unauthorized", message: "Invalid API key." } }),
+    );
+    const c = new Cautio({ apiKey: KEY, baseUrl: "http://x.test", onError });
+    expect(await c.isBanned("u-1")).toBe(false);
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError.mock.calls[0]![0]).toBeInstanceOf(CautioError);
+    expect(onError.mock.calls[0]![0].status).toBe(401);
+  });
+
+  it("fails closed when failClosed is set", async () => {
+    vi.stubGlobal("fetch", mockFetch(500, {}));
+    const c = new Cautio({ apiKey: KEY, baseUrl: "http://x.test", failClosed: true });
+    expect(await c.isBanned("u-1")).toBe(true);
+    const s = await c.users.getStatus("u-1");
+    expect(s.status).toBe("banned");
+    expect(s.known).toBe(false);
+  });
+
+  it("times out status checks at statusTimeoutMs and fails open", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            const e = new Error("aborted");
+            e.name = "AbortError";
+            reject(e);
+          });
+        }),
+      ),
+    );
+    const onError = vi.fn();
+    const c = new Cautio({
+      apiKey: KEY,
+      baseUrl: "http://x.test",
+      statusTimeoutMs: 20,
+      onError,
+    });
+    expect(await c.isBanned("u-1")).toBe(false);
+    expect(onError.mock.calls[0]![0]).toMatchObject({ code: "timeout" });
+  });
+
+  it("users.sync posts external_id/email and returns the status", async () => {
+    const f = mockFetch(200, BANNED);
+    vi.stubGlobal("fetch", f);
+    const c = new Cautio({ apiKey: KEY, baseUrl: "http://x.test" });
+    const s = await c.users.sync({ externalId: "u-1", email: "u@x.test" });
+    expect(s.status).toBe("banned");
+    const [url, init] = f.mock.calls[0]!;
+    expect(url).toBe("http://x.test/v1/users/sync");
+    expect((init as RequestInit).method).toBe("POST");
+    expect(JSON.parse((init as RequestInit).body as string)).toEqual({
+      external_id: "u-1",
+      email: "u@x.test",
+    });
+  });
+
+  it("users.sync throws on API errors (no fail-open)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      mockFetch(400, { error: { code: "bad_request", message: "Invalid user payload." } }),
+    );
+    const c = new Cautio({ apiKey: KEY, baseUrl: "http://x.test" });
+    await expect(c.users.sync({ externalId: "" })).rejects.toThrow(CautioError);
+    await expect(
+      c.users.sync({ externalId: "u-1", email: "x".repeat(321) }),
+    ).rejects.toThrow(CautioError);
+  });
+});
+
 describe("verifyWebhookSignature", () => {
   it("verifies a correctly signed payload and rejects tampering", async () => {
     const { verifyWebhookSignature } = await import("../src/index");

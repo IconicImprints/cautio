@@ -161,16 +161,17 @@ MIT.
   fetched at runtime into memory only; test users are `rlstest+…@` and
   deleted in `afterAll`. Catalog checks run via `supabase db query
   --linked`.
-- E2E: `node scripts/e2e-auth.mjs` against `next start` + system Chrome
-  (`channel: "chrome"`; bundled Chromium is blocked by Device Guard).
-  Covers signup/verify/onboard, neutral enumeration surfaces, reset +
-  scope:'others' sign-out, open redirects, route protection, tenant 404
-  parity, double-submit, no-JS forms, axe, headers, screenshots.
+- E2E: `node scripts/e2e-auth.mjs` and `node scripts/e2e-users.mjs`
+  against `next start` + system Chrome (`channel: "chrome"`; bundled
+  Chromium is blocked by Device Guard). Covers signup/verify/onboard,
+  neutral enumeration surfaces, reset + scope:'others' sign-out, open
+  redirects, route protection, tenant 404 parity, double-submit, no-JS
+  forms, axe, headers, screenshots; users E2E covers the ban flow.
   Against Vercel preview deployments set `VERCEL_BYPASS` in `.env.local`
   (or the environment) to a `protectionBypass` token for `cautio-web`
-  created via `vercel project` / Vercel API; the script sends it as the
-  `x-vercel-protection-bypass` header. The value is read from the
-  environment only — never commit it.
+  created via the Vercel API (`forAutomation`); the script sends it as
+  the `x-vercel-protection-bypass` header. The value is read from the
+  environment only — never commit or print it.
 
 ## Risks / launch blockers (carried forward)
 

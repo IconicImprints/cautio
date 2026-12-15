@@ -37,10 +37,12 @@ export default async function ProjectLayout({
       navItems={[
         { label: "Overview", href: base },
         { label: "Events", href: `${base}/events` },
+        { label: "Users", href: `${base}/users` },
         { label: "Detection rules", href: `${base}/rules` },
         { label: "Alerts", href: `${base}/alerts` },
         { label: "API keys", href: `${base}/keys` },
         { label: "Notifications", href: `${base}/notifications` },
+        { label: "Audit log", href: `${base}/audit` },
         { label: "Settings", href: `${base}/settings` },
       ]}
       projectSwitcher={

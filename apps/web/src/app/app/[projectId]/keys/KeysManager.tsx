@@ -12,8 +12,11 @@ import { Badge } from "@/components/ui/Badge";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 
 const SCOPES = [
-  { value: "ingest", label: "ingest", hint: "Send security events" },
-  { value: "read", label: "read", hint: "Read project data" },
+  {
+    value: "ingest",
+    label: "ingest",
+    hint: "Send events and check ban status",
+  },
 ] as const;
 
 function fmtDate(iso: string | null): string {

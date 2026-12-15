@@ -1,6 +1,6 @@
 "use client";
 
-import { restCommand, sdkSnippet } from "@/content/snippets";
+import { restCommand, sdkSnippet, supabaseSnippet } from "@/content/snippets";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { Tabs, type TabItem } from "@/components/ui/Tabs";
 
@@ -32,6 +32,18 @@ const items: TabItem[] = [
       </div>
     ),
   },
+  {
+    id: "supabase",
+    label: "Supabase",
+    content: (
+      <div className="flex items-start gap-3">
+        <pre title={supabaseSnippet} className={`${preClass} min-w-0 flex-1`}>
+          <code>{supabaseSnippet}</code>
+        </pre>
+        <CopyButton text={supabaseSnippet} label="Copy snippet" />
+      </div>
+    ),
+  },
 ];
 
 export function CommandTabs() {
@@ -44,8 +56,7 @@ export function CommandTabs() {
         equalHeight
       />
       <p className="mt-3 text-[12px] leading-relaxed text-muted">
-        Server-side only. Keys start with cau_ · REST uses $API and $KEY ·
-        SDK: npm i @cautio/sdk
+        Server-side only · cau_ keys · SDK: npm i @cautio/sdk
       </p>
     </div>
   );

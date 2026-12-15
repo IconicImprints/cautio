@@ -16,7 +16,7 @@ export const steps: Step[] = [
     panelLabel: "cautio — new project",
     panelLines: [
       "name    my-app",
-      "key     csk_live_9f2c…  shown once",
+      "key     cau_9f2c…  shown once",
       "store   hashed",
     ],
   },
@@ -24,12 +24,9 @@ export const steps: Step[] = [
     number: "02",
     title: "Add the key to your server",
     description:
-      "Set two environment variables on your server. The key is secret and server-side only — never ship it to a browser.",
+      "Set the API key as an environment variable on your server. The key is secret and server-side only — never ship it to a browser.",
     panelLabel: ".env",
-    panelLines: [
-      "CAUTIO_SECRET_KEY=csk_live_…",
-      "CAUTIO_API_URL=https://cautio-web.vercel.app",
-    ],
+    panelLines: ["CAUTIO_API_KEY=cau_…"],
   },
   {
     number: "03",
@@ -39,8 +36,7 @@ export const steps: Step[] = [
     panelLabel: "POST /v1/events",
     panelLines: [
       '{ "type": "auth.login_failed",',
-      '  "user_id": "user_123",',
-      '  "ip": "203.0.113.7" }',
+      '  "payload": { "user_id": "u_123" } }',
     ],
   },
   {
@@ -61,8 +57,8 @@ export const steps: Step[] = [
       "Your app calls Cautio's user-status endpoint and enforces the ban itself. Cautio does not block users on its own.",
     panelLabel: "your server",
     panelLines: [
-      "const status = await cautio.userStatus(id);",
-      "if (status.banned) return deny();",
+      "if (await cautio.isBanned(id))",
+      "  return deny();",
     ],
   },
 ];

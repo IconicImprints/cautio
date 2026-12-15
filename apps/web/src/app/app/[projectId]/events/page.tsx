@@ -8,6 +8,10 @@ import { EmptyState } from "@/components/ui/States";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { listProjectEvents } from "@/lib/api/events";
 import {
+  eventUserId,
+  findAppUsersByExternalIds,
+} from "@/lib/api/app-users";
+import {
   EVENT_SEVERITIES,
   EVENT_PAGE_SIZE,
   pageCount,
@@ -69,6 +73,10 @@ export default async function EventsPage({
     offset: q.offset,
     limit: q.pageSize,
   });
+  const userIds = events
+    .map((e) => eventUserId(e.payload))
+    .filter((v): v is string => v !== null);
+  const appUsers = await findAppUsersByExternalIds(project.id, userIds);
   const pages = pageCount(total, EVENT_PAGE_SIZE);
   const base = `/app/${project.id}/events`;
 
@@ -160,6 +168,7 @@ export default async function EventsPage({
                 <tr>
                   <TH>Severity</TH>
                   <TH>Type</TH>
+                  <TH>User</TH>
                   <TH>Occurred</TH>
                   <TH>Status</TH>
                 </tr>
@@ -183,6 +192,26 @@ export default async function EventsPage({
                       >
                         {e.type}
                       </Link>
+                    </TD>
+                    <TD>
+                      {(() => {
+                        const uid = eventUserId(e.payload);
+                        const u = uid ? appUsers.get(uid) : undefined;
+                        return u ? (
+                          <Link
+                            href={`/app/${project.id}/users/${u.id}`}
+                            className="text-fg hover:text-accent"
+                          >
+                            {u.email ?? u.external_id}
+                          </Link>
+                        ) : uid ? (
+                          <span className="font-mono text-[12px] text-muted">
+                            {uid}
+                          </span>
+                        ) : (
+                          <span className="text-muted">—</span>
+                        );
+                      })()}
                     </TD>
                     <TD className="text-muted">{fmt(e.occurred_at)}</TD>
                     <TD>

@@ -26,6 +26,22 @@ export interface IngestResult {
   deduplicated: boolean;
 }
 
+export interface UserStatusResult {
+  externalId: string;
+  status: "active" | "banned";
+  /** ISO 8601 expiry for temporary bans; null = permanent or not banned. */
+  bannedUntil: string | null;
+  reason: string | null;
+  /** False when the user has never been seen by Cautio. */
+  known: boolean;
+}
+
+export interface SyncUserInput {
+  /** The user id your app uses (sent as user_id in event payloads). */
+  externalId: string;
+  email?: string;
+}
+
 export interface CautioOptions {
   /** Full API key (cau_…). Never hardcode — read from env. */
   apiKey: string;
@@ -41,6 +57,20 @@ export interface CautioOptions {
    * during migration. Default true.
    */
   signRequests?: boolean;
+  /**
+   * Timeout for user-status calls in ms (default 2000). Kept short because
+   * isBanned/getStatus sit in the login path.
+   */
+  statusTimeoutMs?: number;
+  /**
+   * Enforcement mode for isBanned/getStatus. Default false = FAIL OPEN:
+   * on any error (timeout, network, 4xx/5xx) the user is treated as not
+   * banned and the error is reported via onError. Set true to FAIL CLOSED:
+   * errors resolve to a banned status instead.
+   */
+  failClosed?: boolean;
+  /** Called with the CautioError whenever a fail-open status check fails. */
+  onError?: (error: CautioError) => void;
 }
 
 export class CautioError extends Error {
@@ -82,12 +112,40 @@ function validate(input: IngestEventInput): void {
   }
 }
 
+function validateUserId(externalId: string): void {
+  if (typeof externalId !== "string" || !externalId.trim() || externalId.length > 200) {
+    throw new CautioError("externalId must be a non-empty string up to 200 chars");
+  }
+}
+
+function parseUserStatus(
+  data: {
+    external_id?: string;
+    status?: string;
+    banned_until?: string | null;
+    reason?: string | null;
+    known?: boolean;
+  },
+  fallbackId: string,
+): UserStatusResult {
+  return {
+    externalId: data.external_id ?? fallbackId,
+    status: data.status === "banned" ? "banned" : "active",
+    bannedUntil: data.banned_until ?? null,
+    reason: data.reason ?? null,
+    known: data.known ?? false,
+  };
+}
+
 export class Cautio {
   private readonly apiKey: string;
   private readonly baseUrl: string;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly signRequests: boolean;
+  private readonly statusTimeoutMs: number;
+  private readonly failClosed: boolean;
+  private readonly onError?: (error: CautioError) => void;
 
   constructor(opts: CautioOptions) {
     if (!opts.apiKey || !API_KEY_PATTERN.test(opts.apiKey)) {
@@ -98,11 +156,124 @@ export class Cautio {
     this.timeoutMs = opts.timeoutMs ?? 10_000;
     this.maxRetries = opts.maxRetries ?? 2;
     this.signRequests = opts.signRequests ?? true;
+    this.statusTimeoutMs = opts.statusTimeoutMs ?? 2_000;
+    this.failClosed = opts.failClosed ?? false;
+    this.onError = opts.onError;
   }
 
   /** Namespace matching the documented usage: cautio.events.ingest(…). */
   get events(): { ingest: (input: IngestEventInput) => Promise<IngestResult> } {
     return { ingest: (input) => this.ingest(input) };
+  }
+
+  /**
+   * User moderation namespace: cautio.users.getStatus(…) and
+   * cautio.users.sync(…). Status reads fail open by default — see
+   * CautioOptions.failClosed / onError.
+   */
+  get users(): {
+    getStatus: (externalId: string) => Promise<UserStatusResult>;
+    sync: (input: SyncUserInput) => Promise<UserStatusResult>;
+  } {
+    return {
+      getStatus: (externalId) => this.userStatusSafe(externalId),
+      sync: (input) => this.syncUser(input),
+    };
+  }
+
+  /**
+   * Enforcement check for the login path: true when Cautio reports the
+   * user as banned. Fails open (returns false) on any error unless
+   * failClosed is set, in which case errors return true. Errors are always
+   * reported via onError.
+   */
+  async isBanned(externalId: string): Promise<boolean> {
+    const status = await this.userStatusSafe(externalId);
+    return status.status === "banned";
+  }
+
+  private userStatusFallback(externalId: string): UserStatusResult {
+    return {
+      externalId,
+      status: this.failClosed ? "banned" : "active",
+      bannedUntil: null,
+      reason: null,
+      known: false,
+    };
+  }
+
+  private async userStatusSafe(externalId: string): Promise<UserStatusResult> {
+    try {
+      validateUserId(externalId);
+      return await this.getUserStatus(externalId);
+    } catch (e) {
+      const err =
+        e instanceof CautioError
+          ? e
+          : new CautioError(e instanceof Error ? e.message : "Request failed");
+      this.onError?.(err);
+      return this.userStatusFallback(externalId);
+    }
+  }
+
+  private async getUserStatus(externalId: string): Promise<UserStatusResult> {
+    const res = await this.apiRequest(
+      "GET",
+      `/v1/users/${encodeURIComponent(externalId.trim())}/status`,
+      undefined,
+      this.statusTimeoutMs,
+    );
+    return parseUserStatus(await this.readStatusResponse(res), externalId);
+  }
+
+  private async syncUser(input: SyncUserInput): Promise<UserStatusResult> {
+    if (!input || typeof input !== "object") {
+      throw new CautioError("sync input must be an object");
+    }
+    validateUserId(input.externalId);
+    if (
+      input.email !== undefined &&
+      (typeof input.email !== "string" || input.email.length > 320)
+    ) {
+      throw new CautioError("email must be a string up to 320 chars");
+    }
+    const res = await this.apiRequest(
+      "POST",
+      "/v1/users/sync",
+      {
+        external_id: input.externalId.trim(),
+        ...(input.email ? { email: input.email.trim() } : {}),
+      },
+      this.statusTimeoutMs,
+    );
+    // sync is an explicit developer call — surface failures, don't fail open.
+    return parseUserStatus(await this.readStatusResponse(res), input.externalId);
+  }
+
+  private async readStatusResponse(res: Response): Promise<{
+    external_id?: string;
+    status?: string;
+    banned_until?: string | null;
+    reason?: string | null;
+    known?: boolean;
+    error?: { code?: string; message?: string };
+  }> {
+    const data = (await res.json().catch(() => null)) as {
+      external_id?: string;
+      status?: string;
+      banned_until?: string | null;
+      reason?: string | null;
+      known?: boolean;
+      error?: { code?: string; message?: string };
+    } | null;
+    if (!res.ok || !data || (data.status !== "active" && data.status !== "banned")) {
+      throw new CautioError(
+        data?.error?.message ?? `Request failed (${res.status})`,
+        res.status,
+        data?.error?.code,
+      );
+    }
+    return data;
   }
 
   async ingest(input: IngestEventInput): Promise<IngestResult> {
@@ -147,24 +318,33 @@ export class Cautio {
   }
 
   private async request(path: string, body: unknown): Promise<Response> {
+    return this.apiRequest("POST", path, body, this.timeoutMs);
+  }
+
+  private async apiRequest(
+    method: "GET" | "POST",
+    path: string,
+    body: unknown,
+    timeoutMs: number,
+  ): Promise<Response> {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), this.timeoutMs);
-    const raw = JSON.stringify(body);
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    const raw = body === undefined ? undefined : JSON.stringify(body);
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       Authorization: `Bearer ${this.apiKey}`,
     };
-    if (this.signRequests) {
+    if (this.signRequests && method === "POST") {
       const ts = Math.floor(Date.now() / 1000);
       headers["X-Cautio-Timestamp"] = String(ts);
       headers["X-Cautio-Signature"] = hmacHex(
         this.apiKey,
-        `POST\n${path}\n${ts}\n${sha256Hex(raw)}`,
+        `POST\n${path}\n${ts}\n${sha256Hex(raw ?? "")}`,
       );
     }
     try {
       return await fetch(`${this.baseUrl}${path}`, {
-        method: "POST",
+        method,
         headers,
         body: raw,
         signal: ctrl.signal,
