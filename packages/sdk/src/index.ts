@@ -133,10 +133,11 @@ export class Cautio {
         );
       } catch (e) {
         lastErr = e;
-        // Only retry transport failures and 5xx.
+        // Only retry transport failures (incl. timeouts) and 5xx.
         const retryable =
           e instanceof CautioError
-            ? e.status !== undefined && e.status >= 500
+            ? e.code === "timeout" ||
+              (e.status !== undefined && e.status >= 500)
             : true;
         if (!retryable || attempt === this.maxRetries) break;
         await new Promise((r) => setTimeout(r, 250 * 2 ** attempt));
@@ -168,6 +169,11 @@ export class Cautio {
         body: raw,
         signal: ctrl.signal,
       });
+    } catch (e) {
+      if (ctrl.signal.aborted || (e instanceof Error && e.name === "AbortError")) {
+        throw new CautioError("Request timed out", undefined, "timeout");
+      }
+      throw e;
     } finally {
       clearTimeout(timer);
     }

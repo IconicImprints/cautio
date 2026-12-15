@@ -46,7 +46,8 @@ export default async function ProjectPage({
       .from("api_keys")
       .select("id", { count: "exact", head: true })
       .eq("project_id", project.id)
-      .is("revoked_at", null),
+      .is("revoked_at", null)
+      .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`),
     supabase
       .from("detection_rules")
       .select("id", { count: "exact", head: true })

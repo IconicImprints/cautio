@@ -66,6 +66,26 @@ describe("Cautio SDK", () => {
     expect(f500).toHaveBeenCalledTimes(2);
   });
 
+  it("wraps timeouts in CautioError with code 'timeout'", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            const e = new Error("aborted");
+            e.name = "AbortError";
+            reject(e);
+          });
+        }),
+      ),
+    );
+    const c = new Cautio({ apiKey: KEY, baseUrl: "http://x.test", timeoutMs: 20, maxRetries: 0 });
+    await expect(c.ingest({ type: "t", severity: "info" })).rejects.toMatchObject({
+      name: "CautioError",
+      code: "timeout",
+    });
+  });
+
   it("reports deduplicated responses", async () => {
     vi.stubGlobal("fetch", mockFetch(202, { event_id: null, deduplicated: true }));
     const c = new Cautio({ apiKey: KEY, baseUrl: "http://x.test" });

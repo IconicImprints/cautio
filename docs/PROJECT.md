@@ -221,8 +221,13 @@ MIT.
 
 ## Phase 6 decisions (production readiness)
 
-- Scheduling: Vercel Cron → `GET /api/internal/worker` every 5 min
-  (vercel.json `crons`). Auth: `Authorization: Bearer $CRON_SECRET`
+- Scheduling: events are processed inline after ingest via `after()`
+  (project-scoped, ≤50 events, 8s budget, best-effort). Vercel Cron →
+  `GET /api/internal/worker` daily at 03:00 UTC (Hobby plan allows one
+  cron/day) as the sweep backstop; GitHub Actions `event-worker` remains
+  for manual `workflow_dispatch` only — its `schedule:` trigger was
+  removed after GitHub never fired it (zero schedule-event runs repo-wide
+  as of 2026-12-15). Auth: `Authorization: Bearer $CRON_SECRET`
   (timing-safe compare); Vercel injects it automatically. Route needs
   `SUPABASE_SERVICE_ROLE_KEY` + `NEXT_PUBLIC_SUPABASE_URL` env vars —
   server-only, allowlisted in security-scans.test.ts.

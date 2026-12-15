@@ -26,6 +26,14 @@ export interface IngestResult {
   unauthorized: boolean;
 }
 
+/** RPC failure with the Postgres message preserved for error mapping. */
+export class IngestRpcError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "IngestRpcError";
+  }
+}
+
 /**
  * Ingests one security event on behalf of an API-key caller. Attribution
  * (org/project/key) is resolved inside public.ingest_event — never trust
@@ -47,7 +55,7 @@ export async function ingestEvent(
     p_dedupe_key: input.dedupe_key,
     p_occurred_at: input.occurred_at,
   });
-  if (error) throw new Error(`ingestEvent failed: ${error.message}`);
+  if (error) throw new IngestRpcError(error.message ?? "ingest failed");
   if (data !== null) return { eventId: data as string, unauthorized: false };
 
   // Null means invalid key OR duplicate dedupe_key. Distinguish with a
