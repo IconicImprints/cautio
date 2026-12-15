@@ -117,7 +117,7 @@ export default async function AlertDetailPage({
 
       {Object.keys(alert.metadata).length > 0 && (
         <Card className="mt-6" title="Metadata">
-          <pre className="overflow-x-auto font-mono text-[12px] text-fg">
+          <pre className="code-soft-wrap font-mono text-[12px] text-fg">
             {JSON.stringify(alert.metadata, null, 2)}
           </pre>
         </Card>

@@ -11,7 +11,7 @@ export function CodeBlock({
 }) {
   return (
     <div className={`flex items-start gap-3 rounded-md bg-raised p-4 ${className}`}>
-      <pre className="min-w-0 flex-1 overflow-x-auto font-mono text-[13px] leading-relaxed text-fg">
+      <pre className="code-soft-wrap min-w-0 flex-1 font-mono text-[13px] leading-relaxed text-fg">
         <code>{code}</code>
       </pre>
       <CopyButton text={code} label={label} />

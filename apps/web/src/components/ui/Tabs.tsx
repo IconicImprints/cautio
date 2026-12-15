@@ -13,11 +13,14 @@ export function Tabs({
   label,
   idPrefix = "ui-tabs",
   className = "",
+  equalHeight = false,
 }: {
   items: TabItem[];
   label: string;
   idPrefix?: string;
   className?: string;
+  /** Stack panels in one grid cell so the tallest panel sets the height. */
+  equalHeight?: boolean;
 }) {
   const [active, setActive] = useState(items[0]?.id ?? "");
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -65,18 +68,29 @@ export function Tabs({
         ))}
       </div>
 
-      {items.map((t) => (
-        <div
-          key={t.id}
-          role="tabpanel"
-          id={`${idPrefix}-panel-${t.id}`}
-          aria-labelledby={`${idPrefix}-tab-${t.id}`}
-          hidden={active !== t.id}
-          className="mt-5"
-        >
-          {t.content}
-        </div>
-      ))}
+      <div className={equalHeight ? "mt-5 grid" : "contents"}>
+        {items.map((t) => {
+          const isActive = active === t.id;
+          return (
+            <div
+              key={t.id}
+              role="tabpanel"
+              id={`${idPrefix}-panel-${t.id}`}
+              aria-labelledby={`${idPrefix}-tab-${t.id}`}
+              hidden={!equalHeight && !isActive}
+              aria-hidden={equalHeight && !isActive ? true : undefined}
+              inert={equalHeight && !isActive ? true : undefined}
+              className={
+                equalHeight
+                  ? ["col-start-1", "row-start-1", isActive ? "" : "invisible"].join(" ")
+                  : "mt-5"
+              }
+            >
+              {t.content}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
